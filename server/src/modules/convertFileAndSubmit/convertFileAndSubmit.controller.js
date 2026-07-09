@@ -1,280 +1,235 @@
-import fs from "fs";
-import path from "path";
-import PizZip from "pizzip";
-import Docxtemplater from "docxtemplater";
-import ImageModule from "docxtemplater-image-module-free";
-import GeneratedFile from "./GeneratedFile.model.js";
-import axios from "axios";
-import cloudinary from "../../config/cloudinary.js";
-import { promisify } from "util";
-import { execFile } from "child_process";
+import fs from 'fs';
+import path from 'path';
+import axios from 'axios';
+import libre from 'libreoffice-convert';
+import GeneratedFile from './GeneratedFile.model.js';
+import LoaiDon from '../importForms/LoaiDon.model.js';
+import * as workflowService from '../workflows/workflow.service.js';
+import { cloudinary, isCloudinaryConfigured } from '../../config/cloudinary.js';
 
-const execFileAsync = promisify(execFile);
+const ALLOWED_MIME = new Set([
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/pdf',
+]);
+
+const isRemoteUrl = (value) => /^https?:\/\//i.test(String(value || ''));
+
+const stripStoredPrefix = (fileName = '') => fileName.replace(/^\d+_/, '');
+
+const getSafeDownloadName = async (fileUrl) => {
+  const generated = await GeneratedFile.findOne({ duongDanFile: fileUrl }).select(
+    'originalFileName tenDon fileMimeType',
+  );
+  if (generated) {
+    const ext =
+      path.extname(generated.originalFileName || '') ||
+      (generated.fileMimeType === 'application/pdf' ? '.pdf' : '.docx');
+    return generated.originalFileName || `${generated.tenDon || 'tai-lieu'}${ext}`;
+  }
+
+  return stripStoredPrefix(path.basename(fileUrl || 'tai-lieu'));
+};
+
+const setDownloadHeaders = (res, contentType, fileName, disposition = 'attachment') => {
+  res.setHeader('Content-Type', contentType);
+  res.setHeader(
+    'Content-Disposition',
+    `${disposition}; filename="${fileName}"; filename*=UTF-8''${encodeURIComponent(fileName)}`,
+  );
+};
+
+async function cleanupTempFile(filePath) {
+  if (!filePath) return;
+  try {
+    await fs.promises.unlink(filePath);
+  } catch {
+    // ignore
+  }
+}
+
+async function convertDocxToPdf(buffer) {
+  return new Promise((resolve, reject) => {
+    libre.convert(buffer, '.pdf', undefined, (err, done) => {
+      if (err) return reject(err);
+      resolve(done);
+    });
+  });
+}
 
 class ConvertFileAndSubmitController {
+  /** Sinh viên n?p file Word/PDF ?ã ?i?n offline */
+  submitFilled = async (req, res, next) => {
+    const tempPath = req.file?.path;
+    try {
+      const { loaiDonId, tenNguoiGui } = req.body;
+      if (!loaiDonId) {
+        await cleanupTempFile(tempPath);
+        return res.status(400).json({ success: false, message: 'Thi?u loaiDonId' });
+      }
+      if (!req.file) {
+        return res.status(400).json({ success: false, message: 'Vui lòng ch?n file ?ã ?i?n' });
+      }
+      if (req.file.mimetype && !ALLOWED_MIME.has(req.file.mimetype)) {
+        await cleanupTempFile(tempPath);
+        return res.status(400).json({
+          success: false,
+          message: 'Ch? ch?p nh?n file .docx ho?c .pdf',
+        });
+      }
 
-    previewFile = async (req, res, next) => {
-        let tempFilePath = null;
+      const loaiDon = await LoaiDon.findById(loaiDonId);
+      if (!loaiDon) {
+        await cleanupTempFile(tempPath);
+        return res.status(404).json({ success: false, message: 'Không tìm th?y m?u bi?u m?u' });
+      }
 
-        try {
-            const { url, ...fields } = req.body;
+      const buffer = await fs.promises.readFile(tempPath);
+      const originalName = req.file.originalname || 'don-da-dien.docx';
+      const saveDir = path.join(import.meta.dirname, '../../generated-files');
+      if (!fs.existsSync(saveDir)) fs.mkdirSync(saveDir, { recursive: true });
 
-            if (!url) {
-                return res.status(400).json({
-                    message: "Missing template URL",
-                });
-            }
+      const storedName = `${Date.now()}_${originalName.replace(/[^\w.\-àá?ã???????â?????èé???ê?????ìí???òó?õ?ô???????????ùú??????????ý?????\s]/gi, '_')}`;
+      const filePath = path.join(saveDir, storedName);
+      await fs.promises.writeFile(filePath, buffer);
 
-            // Download template DOCX
-            const response = await axios.get(url, {
-                responseType: "arraybuffer",
-            });
+      const sender =
+        (typeof tenNguoiGui === 'string' && tenNguoiGui.trim()) ||
+        req.user?.fullName ||
+        'Ng??i n?p';
 
-            const zip = new PizZip(Buffer.from(response.data));
+      const file = await GeneratedFile.create({
+        tenDon: loaiDon.tenDon,
+        tenNguoiGui: sender,
+        duongDanFile: filePath,
+        trangThai: 'cho_duyet',
+        submittedBy: req.user?.id,
+        loaiDonId: loaiDon._id,
+        sourceType: 'uploaded',
+        originalFileName: originalName,
+        fileMimeType: req.file.mimetype,
+      });
 
-            const imageModule = new ImageModule({
-                centered: false,
-                getImage(tagValue) {
-                    return fs.readFileSync(tagValue);
-                },
-                getSize() {
-                    return [120, 80];
-                },
-            });
+      if (req.user?.id) {
+        await workflowService.startWorkflowForGeneratedFile(file._id, req.user.id);
+      }
 
-            const doc = new Docxtemplater(zip, {
-                paragraphLoop: true,
-                linebreaks: true,
-                modules: [imageModule],
-            });
+      await cleanupTempFile(tempPath);
 
-            // Náº¿u cÃ³ upload áº£nh ANH_THE
-            if (req.file) {
-                tempFilePath = req.file.path;
-                fields.ANH_THE = req.file.path;
-            }
-
-            // Render dá»¯ liá»‡u
-            doc.render(fields);
-
-            // Sinh file DOCX
-            const buffer = doc.getZip().generate({
-                type: "nodebuffer",
-                compression: "DEFLATE",
-            });
-
-            // XÃ³a file upload táº¡m
-            if (tempFilePath) {
-                await fs.promises.unlink(tempFilePath).catch(() => { });
-            }
-
-            res.setHeader(
-                "Content-Type",
-                "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-            );
-
-            res.setHeader(
-                "Content-Disposition",
-                'inline; filename="output.docx"'
-            );
-
-            res.send(buffer);
-        } catch (err) {
-            // Náº¿u lá»—i váº«n xÃ³a file táº¡m
-            if (tempFilePath) {
-                await fs.promises.unlink(tempFilePath).catch(() => { });
-            }
-
-            console.error(err);
-
-            if (!res.headersSent) {
-                res.status(500).json({
-                    message: err.message,
-                });
-            }
-        }
-    };
-
-    generateFile = async (req, res) => {
-        let tempImage = null;
-
-        try {
-            const { url, ...fields } = req.body;
-
-            const response = await axios.get(url, {
-                responseType: "arraybuffer",
-            });
-
-            const zip = new PizZip(Buffer.from(response.data));
-
-            const imageModule = new ImageModule({
-                centered: false,
-                getImage(tagValue) {
-                    return fs.readFileSync(tagValue);
-                },
-                getSize() {
-                    return [120, 80];
-                },
-            });
-
-            const doc = new Docxtemplater(zip, {
-                paragraphLoop: true,
-                linebreaks: true,
-                modules: [imageModule],
-            });
-
-            if (req.file) {
-                tempImage = req.file.path;
-                fields.ANH_THE = req.file.path;
-            }
-
-            doc.render(fields);
-
-            const docxBuffer = doc.getZip().generate({
-                type: "nodebuffer",
-                compression: "DEFLATE",
-            });
-
-            const tempDir = path.join(process.cwd(), "temp");
-            await fs.promises.mkdir(tempDir, { recursive: true });
-
-            const id = Date.now();
-
-            const docxPath = path.join(tempDir, `${id}.docx`);
-            const pdfPath = path.join(tempDir, `${id}.pdf`);
-
-            await fs.promises.writeFile(docxPath, docxBuffer);
-
-            await execFileAsync("soffice", [
-                "--headless",
-                "--convert-to",
-                "pdf",
-                "--outdir",
-                tempDir,
-                docxPath,
-            ]);
-
-            // LÆ°u vÃ o Cloudinary
-            const uploadResult = await cloudinary.uploader.upload(pdfPath, {
-                resource_type: "image",
-                folder: "generated-files",
-                public_id: `generated-${id}`
-            });
-
-            // LÆ°u vÃ o DB
-            const newFile = await GeneratedFile.create({
-                tenDon: fields.tenDon || "ÄÆ¡n yÃªu cáº§u",
-                tenNguoiGui: fields.HO_TEN || "NgÆ°á»i gá»­i khÃ´ng tÃªn",
-                duongDanFile: uploadResult.secure_url,
-                trangThai: "cho_duyet"
-            });
-
-            // XoÃ¡ file táº¡m
-            await Promise.allSettled([
-                fs.promises.unlink(docxPath),
-                fs.promises.unlink(pdfPath),
-                tempImage ? fs.promises.unlink(tempImage) : Promise.resolve(),
-            ]);
-
-            res.status(200).json({
-                success: true,
-                message: "Táº¡o vÃ  lÆ°u file thÃ nh cÃ´ng",
-                data: newFile
-            });
-        } catch (err) {
-            console.error(err);
-
-            if (!res.headersSent) {
-                res.status(500).json({
-                    message: err.message,
-                });
-            }
-        }
-    };
-
-    getAll = async (req, res, next) => {
-        try {
-            const page = parseInt(req.query.page) || 1;
-            const limit = parseInt(req.query.limit) || 10;
-
-            const skip = (page - 1) * limit;
-
-            const [data, total] = await Promise.all([
-                GeneratedFile.find()
-                    .sort({ createdAt: -1 })
-                    .skip(skip)
-                    .limit(limit),
-                GeneratedFile.countDocuments()
-            ]);
-
-            res.json({
-                success: true,
-                data,
-                pagination: {
-                    page,
-                    limit,
-                    total,
-                    totalPages: Math.ceil(total / limit)
-                }
-            });
-        } catch (error) {
-            next(error);
-        }
+      return res.status(201).json({
+        success: true,
+        message: 'N?p ??n thành công',
+        data: file,
+      });
+    } catch (error) {
+      await cleanupTempFile(tempPath);
+      next(error);
     }
+  };
 
-    viewPdf = async (req, res) => {
-        try {
-            const { url } = req.query;
+  async saveGeneratedFile(buffer, outputFileName, tenDon, tenNguoiGui, userId, loaiDonId, meta = {}) {
+    const saveDir = path.join(import.meta.dirname, '../../generated-files');
+    if (!fs.existsSync(saveDir)) fs.mkdirSync(saveDir, { recursive: true });
 
-            if (!url) {
-                return res.status(400).json({
-                    message: "Missing url",
-                });
-            }
+    const fileName = `${Date.now()}_${outputFileName}`;
+    const filePath = path.join(saveDir, fileName);
+    fs.writeFileSync(filePath, buffer);
 
-            let fetchUrl = url;
-            
-            // Náº¿u lÃ  link Cloudinary, táº¡o signed URL Ä‘á»ƒ bypass cháº·n táº£i PDF
-            if (url.includes("res.cloudinary.com")) {
-                const parts = url.split("/upload/");
-                if (parts.length === 2) {
-                    const resource_type = parts[0].split("/").pop();
-                    const afterUpload = parts[1].split("/");
-                    
-                    if (afterUpload[0].startsWith("v")) {
-                        afterUpload.shift();
-                    }
-                    
-                    const publicIdWithExt = afterUpload.join("/");
-                    const format = publicIdWithExt.split(".").pop();
-                    const publicId = resource_type === "raw" 
-                        ? publicIdWithExt 
-                        : publicIdWithExt.replace(/\.[^/.]+$/, "");
+    const file = await GeneratedFile.create({
+      tenDon,
+      tenNguoiGui,
+      duongDanFile: filePath,
+      trangThai: 'cho_duyet',
+      submittedBy: userId || undefined,
+      loaiDonId: loaiDonId || undefined,
+      sourceType: meta.sourceType || 'generated',
+      originalFileName: meta.originalFileName || outputFileName,
+      fileMimeType: meta.fileMimeType,
+    });
 
-                    fetchUrl = cloudinary.utils.private_download_url(publicId, format, {
-                        resource_type: resource_type,
-                        type: "upload"
-                    });
-                }
-            }
+    if (userId) {
+      await workflowService.startWorkflowForGeneratedFile(file._id, userId);
+    }
+    return file;
+  }
 
-            const response = await axios.get(fetchUrl, {
-                responseType: "arraybuffer",
-            });
+  getAll = async (req, res, next) => {
+    try {
+      const page = parseInt(req.query.page, 10) || 1;
+      const limit = parseInt(req.query.limit, 10) || 10;
+      const skip = (page - 1) * limit;
 
-            const buffer = Buffer.from(response.data);
+      const filter = {};
+      if (req.user?.role === 'student') {
+        filter.submittedBy = req.user.id;
+      }
 
-            res.setHeader("Content-Type", "application/pdf");
-            res.setHeader("Content-Disposition", "inline; filename=document.pdf");
-            res.send(buffer);
-        } catch (err) {
-            console.error(err);
+      const [data, total] = await Promise.all([
+        GeneratedFile.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit),
+        GeneratedFile.countDocuments(filter),
+      ]);
 
-            res.status(500).json({
-                message: err.message,
-            });
+      res.json({
+        success: true,
+        data,
+        pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  viewFile = async (req, res, next) => {
+    try {
+      const { url } = req.query;
+      if (!url) {
+        return res.status(400).json({ success: false, message: 'Missing url' });
+      }
+
+      let fetchUrl = String(url);
+      const downloadName = await getSafeDownloadName(fetchUrl);
+
+      if (isRemoteUrl(fetchUrl) && fetchUrl.includes('res.cloudinary.com') && isCloudinaryConfigured()) {
+        const parts = fetchUrl.split('/upload/');
+        if (parts.length === 2) {
+          const resourceType = parts[0].split('/').pop();
+          const afterUpload = parts[1].split('/');
+          if (afterUpload[0]?.startsWith('v')) afterUpload.shift();
+          const publicIdWithExt = afterUpload.join('/');
+          const format = publicIdWithExt.split('.').pop();
+          const publicId =
+            resourceType === 'raw' ? publicIdWithExt : publicIdWithExt.replace(/\.[^/.]+$/, '');
+          fetchUrl = cloudinary.utils.private_download_url(publicId, format, {
+            resource_type: resourceType,
+            type: 'upload',
+          });
         }
-    };
+      }
+
+      if (isRemoteUrl(fetchUrl)) {
+        const response = await axios.get(fetchUrl, { responseType: 'arraybuffer', timeout: 60000 });
+        const buffer = Buffer.from(response.data);
+        const lower = fetchUrl.toLowerCase();
+        const contentType = lower.includes('.pdf')
+          ? 'application/pdf'
+          : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+        setDownloadHeaders(res, contentType, downloadName);
+        return res.send(buffer);
+      }
+
+      if (!fs.existsSync(fetchUrl)) {
+        return res.status(404).json({ success: false, message: 'Không tìm th?y file' });
+      }
+
+      const lower = fetchUrl.toLowerCase();
+      const contentType = lower.endsWith('.pdf')
+        ? 'application/pdf'
+        : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+      setDownloadHeaders(res, contentType, downloadName);
+      return res.sendFile(path.resolve(fetchUrl));
+    } catch (error) {
+      next(error);
+    }
+  };
 }
 
 export default new ConvertFileAndSubmitController();

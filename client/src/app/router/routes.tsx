@@ -19,6 +19,7 @@ import { ResetPasswordPage } from '@/features/auth/pages/ResetPasswordPage';
 import { DashboardPage } from '@/features/dashboard/pages/DashboardPage';
 
 import { FormsListPage } from '@/features/forms/pages/FormsListPage';
+import { WordTemplateSubmitPage } from '@/features/forms/pages/WordTemplateSubmitPage';
 
 import { PendingApprovalsPage } from '@/features/workflows/pages/PendingApprovalsPage';
 
@@ -66,6 +67,7 @@ export const router = createBrowserRouter([
       { index: true, element: <Navigate to="/dashboard" replace /> },
       { path: 'dashboard', element: guarded('/dashboard', <DashboardPage />) },
       { path: 'forms', element: guarded('/forms', <FormsListPage />) },
+      { path: 'forms/word/:id/submit', element: guarded('/forms', <WordTemplateSubmitPage />) },
       {
         path: 'workflows/pending',
         element: guarded('/workflows/pending', <PendingApprovalsPage />),

@@ -1,292 +1,352 @@
-import LoaiDon from "./LoaiDon.model.js";
-import { parsePagination, buildPaginationMeta } from "../../shared/utils/pagination.js";
-import mammoth from "mammoth";
-import cloudinary from "../../config/cloudinary.js";
-import axios from "axios";
-import PizZip from "pizzip";
-import Docxtemplater from "docxtemplater";
+import LoaiDon from './LoaiDon.model.js';
+import { parsePagination, buildPaginationMeta } from '../../shared/utils/pagination.js';
+import path from 'path';
+import { cloudinary, isCloudinaryConfigured } from '../../config/cloudinary.js';
+import fs from 'fs';
+import axios from 'axios';
+import mammoth from 'mammoth';
+import PizZip from 'pizzip';
+import Docxtemplater from 'docxtemplater';
 
-// Hàm đọc file word và lấy ra các trường cần điền (chẳng hạn {Ho_Ten}, {MSSV})
-async function readWordFileFromUrl(url) {
-  // 1. tải file từ Cloudinary
-  const response = await axios.get(url, {
-    responseType: "arraybuffer",
+const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+
+const hasVietnamese = (s) => /[À-ỹĐđ]/.test(s || '');
+const looksMojibake = (s) =>
+  /Ä|Æ |Ã.|Â.|â€|â€™|á»|táº|giá»|thá»|Máº|ĐÆ|»|°|¬|ÃĐ|Ã»|Ãº/.test(s || '');
+
+const decodeUploadFileName = (name) => {
+  if (!name || typeof name !== 'string') return 'mau-bieu-mau';
+  const tryLatin1ToUtf8 = (raw) => {
+    try {
+      const decoded = Buffer.from(raw, 'latin1').toString('utf8');
+      if (decoded.includes('\uFFFD')) return null;
+      return decoded;
+    } catch {
+      return null;
+    }
+  };
+  if (looksMojibake(name) || !hasVietnamese(name)) {
+    const once = tryLatin1ToUtf8(name);
+    if (once && hasVietnamese(once) && !looksMojibake(once)) return once;
+    if (once && looksMojibake(once)) {
+      const twice = tryLatin1ToUtf8(once);
+      if (twice && hasVietnamese(twice) && !looksMojibake(twice)) return twice;
+    }
+  }
+  return name;
+};
+
+const fixTenDonDisplay = (tenDon) => decodeUploadFileName(tenDon);
+
+const fixOriginalFileName = (originalFileName, tenDon) => {
+  const ext = path.extname(originalFileName || '') || '.docx';
+  const cleanTenDon = fixTenDonDisplay(tenDon);
+  const fixed = decodeUploadFileName(originalFileName);
+  if (
+    cleanTenDon &&
+    (looksMojibake(originalFileName || '') ||
+      looksMojibake(fixed) ||
+      (!hasVietnamese(fixed) && hasVietnamese(cleanTenDon)))
+  ) {
+    return cleanTenDon.endsWith(ext) ? cleanTenDon : `${cleanTenDon}${ext}`;
+  }
+  return fixed || `${cleanTenDon || 'mau-bieu-mau'}${ext}`;
+};
+
+const normalizeLoaiDon = (item) => {
+  const obj = item.toObject ? item.toObject() : item;
+  const tenDon = fixTenDonDisplay(obj.tenDon);
+  return {
+    ...obj,
+    tenDon,
+    originalFileName: fixOriginalFileName(obj.originalFileName, tenDon),
+  };
+};
+
+const uploadDocxToCloudinary = (buffer, originalName) =>
+  new Promise((resolve, reject) => {
+    const safeBase =
+      path
+        .parse(originalName)
+        .name.normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^\w\-]+/g, '_')
+        .replace(/_+/g, '_')
+        .slice(0, 80) || 'template';
+    const stream = cloudinary.uploader.upload_stream(
+      {
+        resource_type: 'raw',
+        folder: 'word-templates',
+        public_id: `${safeBase}-${Date.now()}`,
+        format: 'docx',
+      },
+      (error, result) => {
+        if (error) return reject(error);
+        resolve(result);
+      },
+    );
+    stream.end(buffer);
   });
 
-  const buffer = Buffer.from(response.data);
+const getCloudinaryPublicIdFromUrl = (url) => {
+  if (!url || typeof url !== 'string') return null;
+  const match = url.match(/\/upload\/(?:v\d+\/)?(.+?)(?:\.[^/.]+)?$/);
+  return match ? match[1] : null;
+};
 
-  // 2. đọc docx từ buffer
-  const result = await mammoth.extractRawText({
-    buffer,
-  });
+const isRemoteUrl = (value) => /^https?:\/\//i.test(String(value || ''));
 
-  const content = result.value;
+const cleanupTempFile = async (filePath) => {
+  if (!filePath) return;
+  try {
+    await fs.promises.unlink(filePath);
+  } catch {
+    // ignore
+  }
+};
 
-  const matches = content.match(/\{([^}]+)\}/g) || [];
-
-  const fields = matches.map((item) =>
-    item.replace(/[{}]/g, "")
-  );
-
+/** Đọc placeholder {Ho_Ten} từ buffer DOCX */
+const extractPlaceholdersFromBuffer = async (buffer) => {
+  const result = await mammoth.extractRawText({ buffer });
+  const matches = result.value.match(/\{([^}]+)\}/g) || [];
+  const fields = [
+    ...new Set(
+      matches
+        .map((item) => item.replace(/[{}]/g, '').trim())
+        .filter(Boolean),
+    ),
+  ];
   return fields;
-}
+};
+
+const buildChiTiet = (fields) =>
+  fields.map((item) => ({
+    moTa: item,
+    placeHolder: item,
+  }));
 
 class LoaiDonController {
-
+  /** Admin upload mẫu Word — parse placeholder {field} như feature/Forms */
   async import(req, res) {
+    const tempPath = req.file?.path;
     try {
       if (!req.file) {
-        return res.status(400).json({
-          message: "Vui lòng chọn file Word",
+        return res.status(400).json({ success: false, message: 'Vui lòng chọn file Word' });
+      }
+      if (req.file.mimetype && req.file.mimetype !== DOCX_MIME) {
+        await cleanupTempFile(tempPath);
+        return res.status(400).json({ success: false, message: 'Chỉ hỗ trợ file DOCX' });
+      }
+      if (!isCloudinaryConfigured()) {
+        await cleanupTempFile(tempPath);
+        return res.status(500).json({
+          success: false,
+          message: 'Cloudinary chưa được cấu hình. Kiểm tra CLOUDINARY_* trong .env',
         });
       }
-      //✅ check đúng file docx
-      if (
-        req.file.mimetype !==
-        "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-      ) {
-        return res.status(400).json({
-          message: "Chỉ hỗ trợ file DOCX",
-        });
+
+      const buffer = await fs.promises.readFile(tempPath);
+      const bodyTenDon =
+        typeof req.body?.tenDon === 'string' && req.body.tenDon.trim()
+          ? req.body.tenDon.trim()
+          : '';
+      let originalName = decodeUploadFileName(req.file.originalname);
+      if (looksMojibake(originalName) && bodyTenDon) {
+        const ext = path.extname(req.file.originalname || '') || '.docx';
+        originalName = bodyTenDon.endsWith(ext) ? bodyTenDon : `${bodyTenDon}${ext}`;
       }
+      const tenDon = bodyTenDon || path.parse(originalName).name;
+      const description =
+        typeof req.body?.description === 'string' ? req.body.description.trim() : '';
 
-      const fileName = req.file.originalname.split(".")[0];
+      const uploadResult = await uploadDocxToCloudinary(buffer, originalName);
+      const fields = await extractPlaceholdersFromBuffer(buffer);
 
-      const uploadResult = await new Promise((resolve, reject) => {
-        const stream = cloudinary.uploader.upload_stream(
-          {
-            resource_type: "raw",
-            folder: "word-templates",
-            public_id: `${fileName}-${Date.now()}`,
-          },
-          (error, result) => {
-            if (error) return reject(error);
-            resolve(result);
-          }
-        );
-
-        // ⚠️ quan trọng nhất
-        stream.end(req.file.buffer);
-      });
-
-      const content = await readWordFileFromUrl(uploadResult.secure_url);
       const loaiDon = await LoaiDon.create({
-        tenDon: req.file.originalname.split(".")[0],
+        tenDon,
         templateFile: uploadResult.secure_url,
-        chiTiet: content.map(item => ({
-          moTa: item,
-          placeHolder: item,
-        })),
+        sourceType: 'imported_word',
+        originalFileName: originalName,
+        description: description || undefined,
+        chiTiet: buildChiTiet(fields),
       });
+
+      await cleanupTempFile(tempPath);
 
       return res.json({
         success: true,
         data: loaiDon,
         url: uploadResult.secure_url,
         public_id: uploadResult.public_id,
+        message: 'Import biểu mẫu thành công',
       });
     } catch (error) {
-      console.error(error);
-      return res.status(500).json({
-        success: false,
-        message: error.message,
-      });
+      await cleanupTempFile(tempPath);
+      return res.status(500).json({ success: false, message: error.message });
+    }
+  }
+
+  /** Tải mẫu Word gốc */
+  async downloadTemplate(req, res) {
+    try {
+      const loaiDon = await LoaiDon.findById(req.params.id);
+      if (!loaiDon) {
+        return res.status(404).json({ success: false, message: 'Không tìm thấy mẫu' });
+      }
+      if (!loaiDon.templateFile) {
+        return res.status(404).json({ success: false, message: 'Không có file mẫu' });
+      }
+
+      const filename = fixOriginalFileName(
+        loaiDon.originalFileName,
+        fixTenDonDisplay(loaiDon.tenDon),
+      );
+
+      if (isRemoteUrl(loaiDon.templateFile)) {
+        const response = await axios.get(loaiDon.templateFile, {
+          responseType: 'arraybuffer',
+          timeout: 60000,
+        });
+        res.setHeader(
+          'Content-Type',
+          'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        );
+        res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(filename)}"`);
+        return res.send(Buffer.from(response.data));
+      }
+
+      if (!fs.existsSync(loaiDon.templateFile)) {
+        return res.status(404).json({ success: false, message: 'File mẫu không tồn tại' });
+      }
+      res.setHeader(
+        'Content-Type',
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      );
+      res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(filename)}"`);
+      return res.sendFile(path.resolve(loaiDon.templateFile));
+    } catch (error) {
+      return res.status(500).json({ success: false, message: error.message });
     }
   }
 
   async getAll(req, res) {
     try {
       const { page, limit, skip } = parsePagination(req.query);
-      const search = req.query.search || "";
-
+      const search = req.query.search || '';
       const query = {};
-      if (search) {
-        query.tenDon = { $regex: search, $options: "i" };
-      }
+      if (search) query.tenDon = { $regex: search, $options: 'i' };
 
       const [data, total] = await Promise.all([
-        LoaiDon.find(query)
-          .sort({ createdAt: -1 })
-          .skip(skip)
-          .limit(limit),
+        LoaiDon.find(query).sort({ createdAt: -1 }).skip(skip).limit(limit),
         LoaiDon.countDocuments(query),
       ]);
 
-      res.json({
+      const normalized = data.map((item) => normalizeLoaiDon(item));
+
+      return res.json({
         success: true,
-        data,
+        data: normalized,
         pagination: buildPaginationMeta(total, page, limit),
       });
     } catch (error) {
-      res.status(500).json({
-        success: false,
-        message: error.message,
-      });
+      return res.status(500).json({ success: false, message: error.message });
     }
   }
 
   async getById(req, res) {
     try {
       const loaiDon = await LoaiDon.findById(req.params.id);
-
       if (!loaiDon) {
-        return res.status(404).json({
-          success: false,
-          message: "Không tìm thấy loại đơn",
-        });
+        return res.status(404).json({ success: false, message: 'Không tìm thấy mẫu' });
       }
-
-      res.json({
-        success: true,
-        data: loaiDon,
-      });
+      const data = normalizeLoaiDon(loaiDon);
+      return res.json({ success: true, data });
     } catch (error) {
-      res.status(500).json({
-        success: false,
-        message: error.message,
-      });
+      return res.status(500).json({ success: false, message: error.message });
     }
   }
 
   async update(req, res) {
     try {
-      const { tenDon, chiTiet } = req.body;
-
+      const { tenDon, description, chiTiet } = req.body;
       const loaiDon = await LoaiDon.findById(req.params.id);
-
       if (!loaiDon) {
-        return res.status(404).json({
-          success: false,
-          message: "Không tìm thấy loại đơn",
-        });
+        return res.status(404).json({ success: false, message: 'Không tìm thấy mẫu' });
       }
+      if (tenDon !== undefined) loaiDon.tenDon = tenDon;
+      if (description !== undefined) loaiDon.description = description;
 
-      // cập nhật tên đơn
-      if (tenDon !== undefined) {
-        loaiDon.tenDon = tenDon;
-      }
-
-      // chỉ update moTa, giữ nguyên placeHolder
       if (Array.isArray(chiTiet)) {
-        loaiDon.chiTiet = loaiDon.chiTiet.map(oldItem => {
+        loaiDon.chiTiet = loaiDon.chiTiet.map((oldItem) => {
           const updatedItem = chiTiet.find(
-            newItem => newItem._id === oldItem._id.toString()
+            (newItem) => newItem._id === oldItem._id.toString(),
           );
-
           if (updatedItem) {
             return {
               ...oldItem.toObject(),
-              moTa: updatedItem.moTa ?? oldItem.moTa
-              // ❗ placeHolder giữ nguyên
+              moTa: updatedItem.moTa ?? oldItem.moTa,
             };
           }
-
           return oldItem;
         });
       }
 
       await loaiDon.save();
-
-      res.json({
+      return res.json({
         success: true,
-        message: "Cập nhật mô tả thành công",
-        data: loaiDon
+        message: 'Cập nhật thành công',
+        data: normalizeLoaiDon(loaiDon),
       });
-
     } catch (error) {
-      res.status(500).json({
-        success: false,
-        message: error.message,
-      });
+      return res.status(500).json({ success: false, message: error.message });
     }
   }
 
   async delete(req, res) {
     try {
       const loaiDon = await LoaiDon.findById(req.params.id);
-
       if (!loaiDon) {
-        return res.status(404).json({
-          success: false,
-          message: "Không tìm thấy loại đơn",
-        });
+        return res.status(404).json({ success: false, message: 'Không tìm thấy mẫu' });
       }
-
       if (loaiDon.templateFile) {
-        const publicId = getPublicId(loaiDon.templateFile);
-
-        if (publicId) {
-          await cloudinary.uploader.destroy(publicId, {
-            resource_type: "raw",
-          });
+        if (isRemoteUrl(loaiDon.templateFile) && isCloudinaryConfigured()) {
+          const publicId = getCloudinaryPublicIdFromUrl(loaiDon.templateFile);
+          if (publicId) {
+            await cloudinary.uploader.destroy(publicId, { resource_type: 'raw' }).catch(() => {});
+          }
+        } else if (fs.existsSync(loaiDon.templateFile)) {
+          await fs.promises.unlink(loaiDon.templateFile).catch(() => {});
         }
       }
-
       await LoaiDon.findByIdAndDelete(req.params.id);
-
-      return res.json({
-        success: true,
-        message: "Xóa thành công",
-      });
+      return res.json({ success: true, message: 'Xóa mẫu thành công' });
     } catch (error) {
-      return res.status(500).json({
-        success: false,
-        message: error.message,
-      });
+      return res.status(500).json({ success: false, message: error.message });
     }
   }
 
   previewFile = async (req, res) => {
     try {
       const { url } = req.body;
-
       if (!url) {
-        return res.status(400).json({ message: "Missing template URL" });
+        return res.status(400).json({ success: false, message: 'Missing template URL' });
       }
 
-      // 1. download docx từ URL
-      const response = await axios.get(url, {
-        responseType: "arraybuffer",
-      });
-
-      const content = Buffer.from(response.data);
-
-      const zip = new PizZip(content);
-
+      const response = await axios.get(url, { responseType: 'arraybuffer', timeout: 60000 });
+      const zip = new PizZip(Buffer.from(response.data));
       const doc = new Docxtemplater(zip);
-
-      // 4. generate file
-      const buffer = doc.getZip().generate({
-        type: "nodebuffer",
-      });
+      const buffer = doc.getZip().generate({ type: 'nodebuffer' });
 
       res.setHeader(
-        "Content-Type",
-        "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        'Content-Type',
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
       );
-
-      res.setHeader(
-        "Content-Disposition",
-        'inline; filename="output.docx"'
-      );
-
-      res.send(buffer);
-    } catch (err) {
-      console.error(err);
-      res.status(500).json({
-        message: err.message,
-      });
+      res.setHeader('Content-Disposition', 'inline; filename="output.docx"');
+      return res.send(buffer);
+    } catch (error) {
+      return res.status(500).json({ success: false, message: error.message });
     }
   };
-
-
-}
-
-function getPublicId(url) {
-  const regex = /\/upload\/(?:v\d+\/)?(.+?)(?:\.[^/.]+)?$/;
-  const match = url.match(regex);
-
-  return match ? match[1] : null;
 }
 
 export default new LoaiDonController();

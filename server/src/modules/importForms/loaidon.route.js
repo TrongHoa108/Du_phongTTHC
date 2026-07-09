@@ -1,19 +1,34 @@
 import { Router } from 'express';
 import multer from 'multer';
 import loaiDonController from './loaidon.controller.js';
+import { authenticate } from '../../shared/middlewares/authenticate.js';
+import { authorize } from '../../shared/middlewares/authorize.js';
+import { asyncHandler } from '../../shared/utils/asyncHandler.js';
+import { ROLES } from '../../config/roles.js';
 
 const router = Router();
+const upload = multer({ dest: 'uploads/' });
+const adminOnly = [authenticate, authorize(ROLES.ADMIN)];
 
-// Configure multer for storing uploaded files temporarily
-const upload = multer({
-    storage: multer.memoryStorage(),
-});
-
-router.post("/", upload.single('file'), loaiDonController.import);
-router.get("/", loaiDonController.getAll);
-router.get("/:id", loaiDonController.getById);
-router.put("/:id", loaiDonController.update);
-router.delete("/:id", loaiDonController.delete);
-router.post("/preview", loaiDonController.previewFile);
+router.get('/', authenticate, asyncHandler(loaiDonController.getAll.bind(loaiDonController)));
+router.post(
+  '/preview',
+  authenticate,
+  asyncHandler(loaiDonController.previewFile.bind(loaiDonController)),
+);
+router.get(
+  '/:id/download',
+  authenticate,
+  asyncHandler(loaiDonController.downloadTemplate.bind(loaiDonController)),
+);
+router.get('/:id', authenticate, asyncHandler(loaiDonController.getById.bind(loaiDonController)));
+router.post(
+  '/',
+  ...adminOnly,
+  upload.single('file'),
+  asyncHandler(loaiDonController.import.bind(loaiDonController)),
+);
+router.put('/:id', ...adminOnly, asyncHandler(loaiDonController.update.bind(loaiDonController)));
+router.delete('/:id', ...adminOnly, asyncHandler(loaiDonController.delete.bind(loaiDonController)));
 
 export default router;

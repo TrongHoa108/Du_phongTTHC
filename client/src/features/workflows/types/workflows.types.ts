@@ -12,7 +12,28 @@ export interface WorkflowConfig {
   _id: string;
   name: string;
   isDefault?: boolean;
+  loaiDonId?: string;
+  formId?: string;
   steps: WorkflowStep[];
+}
+
+export interface FormWorkflowOption {
+  formType: 'word' | 'manual';
+  formId: string;
+  formName: string;
+  hasCustomWorkflow: boolean;
+  stepsCount: number;
+  code?: string;
+  isActive?: boolean;
+  sourceType?: string;
+}
+
+export interface FormWorkflowConfigResponse {
+  formType: 'word' | 'manual';
+  formId: string;
+  formName: string;
+  isUsingDefault: boolean;
+  workflow: WorkflowConfig;
 }
 
 export interface ApproverRoleOption {

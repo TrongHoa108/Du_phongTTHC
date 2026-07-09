@@ -20,6 +20,20 @@ router.put('/config/default', authorize(ROLES.ADMIN), asyncHandler(workflowContr
 
 router.get('/config/approver-roles', asyncHandler(workflowController.getApproverRoles));
 
+router.get('/config/forms', authorize(ROLES.ADMIN), asyncHandler(workflowController.listFormConfigs));
+
+router.get(
+  '/config/forms/:formType/:formId',
+  authorize(ROLES.ADMIN),
+  asyncHandler(workflowController.getFormConfig),
+);
+
+router.put(
+  '/config/forms/:formType/:formId',
+  authorize(ROLES.ADMIN),
+  asyncHandler(workflowController.updateFormConfig),
+);
+
 router.get('/pending', asyncHandler(workflowController.getPending));
 
 router.get('/processed', asyncHandler(workflowController.getProcessed));

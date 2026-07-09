@@ -1,15 +1,19 @@
 import { Router } from 'express';
 import multer from 'multer';
 import convertFileAndSubmitController from './convertFileAndSubmit.controller.js';
+import { authenticate } from '../../shared/middlewares/authenticate.js';
+import { asyncHandler } from '../../shared/utils/asyncHandler.js';
 
 const router = Router();
-
-// Configure multer for storing uploaded files temporarily
 const upload = multer({ dest: 'uploads/' });
 
-router.get("/view-pdf", convertFileAndSubmitController.viewPdf);    
-router.post("/generate", upload.single('ANH_THE'), convertFileAndSubmitController.generateFile);
-router.post("/preview", upload.single('ANH_THE'), convertFileAndSubmitController.previewFile);
-router.get("/", convertFileAndSubmitController.getAll); //Lấy danh sách các file sinh viên đã nộp
+router.get('/view-file', authenticate, asyncHandler(convertFileAndSubmitController.viewFile));
+router.post(
+  '/submit-filled',
+  authenticate,
+  upload.single('file'),
+  asyncHandler(convertFileAndSubmitController.submitFilled),
+);
+router.get('/', authenticate, asyncHandler(convertFileAndSubmitController.getAll));
 
 export default router;

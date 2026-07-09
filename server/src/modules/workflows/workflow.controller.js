@@ -16,6 +16,28 @@ export const getApproverRoles = async (_req, res) => {
   return successResponse(res, workflowService.getApproverRoleOptions());
 };
 
+export const listFormConfigs = async (_req, res) => {
+  const forms = await workflowService.listFormWorkflowConfigs();
+  return successResponse(res, forms);
+};
+
+export const getFormConfig = async (req, res) => {
+  const config = await workflowService.getFormWorkflowConfig(
+    req.params.formType,
+    req.params.formId,
+  );
+  return successResponse(res, config);
+};
+
+export const updateFormConfig = async (req, res) => {
+  const config = await workflowService.updateFormWorkflowConfig(
+    req.params.formType,
+    req.params.formId,
+    req.body.steps,
+  );
+  return successResponse(res, config, 'Cập nhật quy trình cho biểu mẫu thành công');
+};
+
 export const getPending = async (req, res) => {
   const tasks = await workflowService.getPendingTasks(req.user);
   return successResponse(res, tasks);

@@ -1,4 +1,5 @@
 import * as workflowRepository from './workflow.repository.js';
+import GeneratedFile from '../convertFileAndSubmit/GeneratedFile.model.js';
 import {
   getCurrentStepDef,
   getNextStep,
@@ -51,6 +52,19 @@ export const updateDefaultWorkflow = async (steps) => {
   return workflow;
 };
 
+export const resolveWorkflowForLoaiDon = async (loaiDonId) => {
+  if (loaiDonId) {
+    const loaiDon = await workflowRepository.findLoaiDonById(loaiDonId);
+    if (loaiDon?.workflowId) {
+      const linked = await workflowRepository.findWorkflowById(loaiDon.workflowId);
+      if (linked?.steps?.length) return linked;
+    }
+    const legacy = await workflowRepository.findWorkflowByLoaiDonId(loaiDonId);
+    if (legacy?.steps?.length) return legacy;
+  }
+  return getDefaultWorkflow();
+};
+
 const assertCanHandle = (workflow, instance, user) => {
   const currentStep = getCurrentStepDef(workflow, instance.currentStepOrder);
   if (!currentStep) {
@@ -62,19 +76,51 @@ const assertCanHandle = (workflow, instance, user) => {
   return currentStep;
 };
 
+export const startWorkflowForGeneratedFile = async (generatedFileId, userId) => {
+  const existing = await workflowRepository.findInstanceByGeneratedFile(generatedFileId);
+  if (existing) return existing;
+
+  const file = await GeneratedFile.findById(generatedFileId);
+  const workflow = await resolveWorkflowForLoaiDon(file?.loaiDonId);
+  if (!workflow?.steps?.length) {
+    throw new ValidationError('Chưa cấu hình quy trình phê duyệt');
+  }
+
+  const instance = await workflowRepository.createInstance({
+    generatedFileId,
+    workflowId: workflow._id,
+    currentStepOrder: 1,
+    status: 'in_progress',
+    startedAt: new Date(),
+  });
+
+  await workflowRepository.updateGeneratedFileStatus(generatedFileId, 'cho_duyet', {
+    submittedBy: userId,
+    currentStepOrder: 1,
+    workflowInstanceId: instance._id,
+  });
+
+  return instance;
+};
+
 const mapInstanceToTask = (instance, workflow) => {
+  const file = instance.generatedFileId;
   const currentStep = getCurrentStepDef(workflow, instance.currentStepOrder);
 
-  return {
-    _id: instance._id,
-    submissionId: String(instance._id),
-    submissionCode: String(instance._id).slice(-6).toUpperCase(),
-    formName: 'Hồ sơ',
-    submittedBy: '—',
-    currentStep: currentStep?.stepName || `Bước ${instance.currentStepOrder}`,
-    currentStepRole: currentStep?.role,
-    submittedAt: instance.startedAt || instance.createdAt,
-  };
+  if (file) {
+    return {
+      _id: instance._id,
+      submissionId: String(file._id),
+      submissionCode: String(file._id).slice(-6).toUpperCase(),
+      formName: file.tenDon,
+      submittedBy: file.tenNguoiGui,
+      currentStep: currentStep?.stepName || `Bước ${instance.currentStepOrder}`,
+      currentStepRole: currentStep?.role,
+      submittedAt: file.createdAt,
+    };
+  }
+
+  return null;
 };
 
 export const getPendingTasks = async (user) => {
@@ -90,7 +136,8 @@ export const getPendingTasks = async (user) => {
 
     if (!canHandleStep(currentStep.role, user.role)) continue;
 
-    tasks.push(mapInstanceToTask(instance, workflow));
+    const task = mapInstanceToTask(instance, workflow);
+    if (task) tasks.push(task);
   }
 
   return tasks;
@@ -122,8 +169,11 @@ export const getProcessedTasks = async (user) => {
     if (seen.has(dedupeKey)) continue;
     seen.add(dedupeKey);
 
+    const base = mapInstanceToTask(instance, workflow);
+    if (!base) continue;
+
     tasks.push({
-      ...mapInstanceToTask(instance, workflow),
+      ...base,
       myAction: ACTION_LABELS[latest.action] || latest.action,
       myActionAt: latest.handledAt,
       instanceStatus: instance.status,
@@ -133,14 +183,17 @@ export const getProcessedTasks = async (user) => {
   return tasks;
 };
 
-const resolveInstance = async (instanceId) => {
-  const instance = await workflowRepository.findInstanceById(instanceId);
+const resolveInstance = async (fileOrSubmissionId) => {
+  let instance = await workflowRepository.findInstanceByGeneratedFile(fileOrSubmissionId);
+  if (!instance) {
+    instance = await workflowRepository.findInstanceById(fileOrSubmissionId);
+  }
   if (!instance) throw new NotFoundError('Không tìm thấy quy trình cho hồ sơ này');
   return instance;
 };
 
-export const approve = async (instanceId, user, { comment }) => {
-  const instance = await resolveInstance(instanceId);
+export const approve = async (fileOrSubmissionId, user, { comment }) => {
+  const instance = await resolveInstance(fileOrSubmissionId);
   const workflow = instance.workflowId || (await workflowRepository.findWorkflowById(instance.workflowId));
   if (!workflow) throw new NotFoundError('Workflow not found');
 
@@ -161,17 +214,30 @@ export const approve = async (instanceId, user, { comment }) => {
   if (nextStep) {
     instance.currentStepOrder = nextStep.stepOrder;
     instance.status = 'in_progress';
+    await instance.save();
+
+    if (instance.generatedFileId) {
+      await workflowRepository.updateGeneratedFileStatus(instance.generatedFileId, 'cho_duyet', {
+        currentStepOrder: nextStep.stepOrder,
+      });
+    }
   } else {
     instance.status = 'completed';
     instance.completedAt = new Date();
+    await instance.save();
+
+    if (instance.generatedFileId) {
+      await workflowRepository.updateGeneratedFileStatus(instance.generatedFileId, 'da_duyet', {
+        currentStepOrder: instance.currentStepOrder,
+      });
+    }
   }
 
-  await instance.save();
   return instance;
 };
 
-export const reject = async (instanceId, user, { comment }) => {
-  const instance = await resolveInstance(instanceId);
+export const reject = async (fileOrSubmissionId, user, { comment }) => {
+  const instance = await resolveInstance(fileOrSubmissionId);
   const workflow = instance.workflowId;
   const currentStep = assertCanHandle(workflow, instance, user);
 
@@ -187,11 +253,16 @@ export const reject = async (instanceId, user, { comment }) => {
   });
 
   await instance.save();
+
+  if (instance.generatedFileId) {
+    await workflowRepository.updateGeneratedFileStatus(instance.generatedFileId, 'tu_choi');
+  }
+
   return instance;
 };
 
-export const returnToStudent = async (instanceId, user, { comment }) => {
-  const instance = await resolveInstance(instanceId);
+export const returnToStudent = async (fileOrSubmissionId, user, { comment }) => {
+  const instance = await resolveInstance(fileOrSubmissionId);
   const workflow = instance.workflowId;
   const currentStep = assertCanHandle(workflow, instance, user);
 
@@ -208,12 +279,106 @@ export const returnToStudent = async (instanceId, user, { comment }) => {
   });
 
   await instance.save();
+
+  if (instance.generatedFileId) {
+    await workflowRepository.updateGeneratedFileStatus(instance.generatedFileId, 'nhap', {
+      currentStepOrder: 0,
+    });
+  }
+
   return instance;
 };
 
-export const getHistory = async (instanceId) => {
-  const instance = await resolveInstance(instanceId);
+export const getHistory = async (fileOrSubmissionId) => {
+  const instance = await resolveInstance(fileOrSubmissionId);
   return instance.steps;
 };
 
 export const getApproverRoleOptions = () => WORKFLOW_APPROVER_ROLES;
+
+export const listFormWorkflowConfigs = async () => {
+  const [wordForms, defaultWorkflow] = await Promise.all([
+    workflowRepository.findAllLoaiDon(),
+    getDefaultWorkflow(),
+  ]);
+
+  return Promise.all(
+    wordForms.map(async (form) => {
+      let workflow = form.workflowId
+        ? await workflowRepository.findWorkflowById(form.workflowId)
+        : null;
+      if (!workflow?.steps?.length) {
+        workflow = await workflowRepository.findWorkflowByLoaiDonId(form._id);
+      }
+      return {
+        formType: 'word',
+        formId: form._id,
+        formName: form.tenDon,
+        hasCustomWorkflow: Boolean(workflow?.steps?.length),
+        stepsCount: workflow?.steps?.length ?? defaultWorkflow?.steps?.length ?? 0,
+        sourceType: form.sourceType,
+      };
+    }),
+  );
+};
+
+export const getFormWorkflowConfig = async (formType, formId) => {
+  if (formType !== 'word') {
+    throw new ValidationError('Chỉ hỗ trợ cấu hình quy trình cho mẫu Word');
+  }
+
+  const defaultWorkflow = await getDefaultWorkflow();
+  const loaiDon = await workflowRepository.findLoaiDonById(formId);
+  if (!loaiDon) throw new NotFoundError('Biểu mẫu không tồn tại');
+
+  const workflow = loaiDon.workflowId
+    ? await workflowRepository.findWorkflowById(loaiDon.workflowId)
+    : null;
+  const effectiveWorkflow =
+    workflow?.steps?.length ? workflow : await workflowRepository.findWorkflowByLoaiDonId(formId);
+
+  return {
+    formType: 'word',
+    formId: loaiDon._id,
+    formName: loaiDon.tenDon,
+    isUsingDefault: !effectiveWorkflow?.steps?.length,
+    workflow: effectiveWorkflow?.steps?.length ? effectiveWorkflow : defaultWorkflow,
+  };
+};
+
+export const updateFormWorkflowConfig = async (formType, formId, steps) => {
+  if (formType !== 'word') {
+    throw new ValidationError('Chỉ hỗ trợ cấu hình quy trình cho mẫu Word');
+  }
+
+  const normalized = normalizeSteps(steps);
+  const loaiDon = await workflowRepository.findLoaiDonById(formId);
+  if (!loaiDon) throw new NotFoundError('Biểu mẫu không tồn tại');
+
+  let workflow = loaiDon.workflowId
+    ? await workflowRepository.findWorkflowById(loaiDon.workflowId)
+    : null;
+  if (!workflow) {
+    workflow = await workflowRepository.findWorkflowByLoaiDonId(formId);
+  }
+
+  if (workflow) {
+    workflow.steps = normalized;
+    workflow.name = `Quy trình — ${loaiDon.tenDon}`;
+    await workflow.save();
+    if (!loaiDon.workflowId || String(loaiDon.workflowId) !== String(workflow._id)) {
+      await workflowRepository.updateLoaiDonWorkflow(loaiDon._id, workflow._id);
+    }
+  } else {
+    workflow = await workflowRepository.createWorkflow({
+      name: `Quy trình — ${loaiDon.tenDon}`,
+      loaiDonId: loaiDon._id,
+      isDefault: false,
+      isActive: true,
+      steps: normalized,
+    });
+    await workflowRepository.updateLoaiDonWorkflow(loaiDon._id, workflow._id);
+  }
+
+  return getFormWorkflowConfig(formType, formId);
+};
