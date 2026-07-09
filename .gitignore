@@ -1,0 +1,48 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Build outputs
+dist/
+build/
+*.local
+
+# Environment (never commit secrets)
+.env
+.env.*
+!.env.example
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+server/logs/*.log
+
+# Uploads (keep structure, ignore content)
+server/uploads/**/*
+!server/uploads/.gitkeep
+!server/uploads/submissions/.gitkeep
+!server/uploads/signatures/.gitkeep
+!server/uploads/temp/.gitkeep
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Test coverage
+coverage/
+
+# Docker
+.docker/
+
+# Temp
+server/uploads/temp/*
+!server/uploads/temp/.gitkeep

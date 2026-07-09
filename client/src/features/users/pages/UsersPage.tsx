@@ -1,0 +1,341 @@
+import { useState, useEffect, useCallback } from 'react';
+import { PageHeader } from '@/shared/components/ui/PageHeader';
+import { UserTable } from '../components/UserTable';
+import { UserFormModal } from '../components/UserFormModal';
+import { Input, Button, Select, Space, message, Modal, Descriptions, Badge, Tag, Avatar } from 'antd';
+import { 
+  UserAddOutlined, 
+  SearchOutlined, 
+  SafetyCertificateOutlined,
+  CheckCircleOutlined,
+  CalendarOutlined
+} from '@ant-design/icons';
+import { ROLE_LABELS, ROLES, USER_ROLE_OPTIONS, type Role } from '@/shared/constants/roles';
+import type { UserListItem } from '../types/users.types';
+import { usersApi } from '../services/usersApi';
+
+const DEFAULT_PASSWORD = 'Pmtthc@123';
+
+const getRoleTagColor = (role: Role) => {
+  switch (role) {
+    case 'admin': return 'red';
+    case 'principal': return 'gold';
+    case 'vice_principal': return 'orange';
+    case 'department_head': return 'magenta';
+    case 'deputy_department_head': return 'pink';
+    case 'faculty_manager': return 'purple';
+    case 'deputy_faculty_manager': return 'geekblue';
+    case 'department_chair':
+    case 'faculty_assistant': return 'blue';
+    case 'deputy_department_chair': return 'cyan';
+    case 'academic_advisor': return 'green';
+    case 'student_affairs': return 'orange';
+    case 'student': return 'success';
+    default: return 'default';
+  }
+};
+
+export function UsersPage() {
+  const [users, setUsers] = useState<UserListItem[]>([]);
+  const [loading, setLoading] = useState<boolean>(false);
+  const [submitting, setSubmitting] = useState<boolean>(false);
+  
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [debouncedSearch, setDebouncedSearch] = useState<string>('');
+  const [selectedRole, setSelectedRole] = useState<string>('all');
+  const [selectedStatus, setSelectedStatus] = useState<string>('all');
+
+  const [formModalOpen, setFormModalOpen] = useState<boolean>(false);
+  const [editingUser, setEditingUser] = useState<UserListItem | null>(null);
+  const [detailsModalOpen, setDetailsModalOpen] = useState<boolean>(false);
+  const [viewingUser, setViewingUser] = useState<UserListItem | null>(null);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSearch(searchQuery), 400);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
+
+  const fetchUsers = useCallback(async () => {
+    setLoading(true);
+    try {
+      const params: Record<string, unknown> = { limit: 200 };
+      if (debouncedSearch) params.search = debouncedSearch;
+      if (selectedRole !== 'all') params.role = selectedRole;
+      if (selectedStatus !== 'all') params.isActive = selectedStatus === 'active';
+
+      const response = await usersApi.getAll(params);
+      setUsers(response.data.data);
+    } catch (error: any) {
+      message.error(error.response?.data?.message || 'Không thể tải danh sách người dùng từ máy chủ.');
+    } finally {
+      setLoading(false);
+    }
+  }, [debouncedSearch, selectedRole, selectedStatus]);
+
+  useEffect(() => {
+    fetchUsers();
+  }, [fetchUsers]);
+
+  const handleAddUserClick = () => {
+    setEditingUser(null);
+    setFormModalOpen(true);
+  };
+
+  const handleEditUserClick = (user: UserListItem) => {
+    setEditingUser(user);
+    setFormModalOpen(true);
+  };
+
+  const handleViewDetailsClick = (user: UserListItem) => {
+    setViewingUser(user);
+    setDetailsModalOpen(true);
+  };
+
+  const handleSaveUser = async (values: any) => {
+    setSubmitting(true);
+    try {
+      if (editingUser) {
+        await usersApi.update(editingUser._id, values);
+        message.success(`Đã cập nhật thông tin tài khoản ${values.fullName} thành công.`);
+      } else {
+        await usersApi.create({ ...values, password: DEFAULT_PASSWORD });
+        message.success(`Đã tạo tài khoản mới cho ${values.fullName}. Mật khẩu mặc định: ${DEFAULT_PASSWORD}`);
+      }
+      setFormModalOpen(false);
+      setEditingUser(null);
+      fetchUsers();
+    } catch (error: any) {
+      message.error(error.response?.data?.message || 'Lỗi khi lưu thông tin người dùng.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleDeleteUser = async (id: string) => {
+    setLoading(true);
+    try {
+      await usersApi.delete(id);
+      message.success('Đã khóa/ẩn tài khoản thành công.');
+      fetchUsers();
+    } catch (error: any) {
+      message.error(error.response?.data?.message || 'Lỗi khi thực hiện xóa tài khoản.');
+      setLoading(false);
+    }
+  };
+
+  const handleToggleStatus = async (user: UserListItem) => {
+    if (user.role === ROLES.ADMIN) {
+      message.warning('Không thể thay đổi trạng thái hoạt động của tài khoản quản trị viên.');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const nextStatus = !user.isActive;
+      await usersApi.toggleStatus(user._id, nextStatus);
+      if (!nextStatus) {
+        message.warning(`Tài khoản ${user.fullName} đã bị khóa tạm thời.`);
+      } else {
+        message.success(`Tài khoản ${user.fullName} đã được kích hoạt hoạt động.`);
+      }
+      fetchUsers();
+    } catch (error: any) {
+      message.error(error.response?.data?.message || 'Lỗi khi cập nhật trạng thái hoạt động.');
+      setLoading(false);
+    }
+  };
+
+  const handleResetPassword = (user: UserListItem) => {
+    Modal.confirm({
+      title: 'Xác nhận đặt lại mật khẩu',
+      icon: <CheckCircleOutlined className="text-cyan-500" />,
+      content: `Mật khẩu đăng nhập của tài khoản ${user.fullName} sẽ được thiết lập về giá trị mặc định (${DEFAULT_PASSWORD}). Bạn có chắc chắn muốn tiếp tục?`,
+      okText: 'Xác nhận đặt lại',
+      cancelText: 'Hủy bỏ',
+      okButtonProps: { className: 'bg-blue-600 font-bold' },
+      async onOk() {
+        try {
+          await usersApi.update(user._id, { password: DEFAULT_PASSWORD });
+          message.success(`Đã khôi phục mật khẩu mặc định cho tài khoản ${user.fullName} thành công.`);
+        } catch (error: any) {
+          message.error(error.response?.data?.message || 'Lỗi đặt lại mật khẩu.');
+        }
+      }
+    });
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+        <PageHeader 
+          title="Quản lý Người Dùng" 
+          subtitle="Danh sách tài khoản và phân quyền cán bộ, giảng viên, sinh viên" 
+        />
+        <Button
+          type="primary"
+          icon={<UserAddOutlined />}
+          onClick={handleAddUserClick}
+          className="h-10 rounded-lg font-bold bg-blue-600 border-none shadow-md hover:shadow-lg hover:scale-[1.01] active:scale-[0.99] transition-all"
+        >
+          Thêm người dùng mới
+        </Button>
+      </div>
+
+      <div className="p-4 bg-white dark:bg-slate-800/60 rounded-xl border border-slate-200 dark:border-slate-700 flex flex-col md:flex-row items-center justify-between gap-4 shadow-sm transition-colors">
+        <div className="w-full md:w-80">
+          <Input
+            prefix={<SearchOutlined className="text-slate-400 mr-2" />}
+            placeholder="Tìm theo họ tên, email, khoa..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            allowClear
+            className="h-10 rounded-lg border-slate-200 bg-white"
+          />
+        </div>
+
+        <Space size="middle" className="w-full md:w-auto justify-end flex-wrap gap-2">
+          <div className="flex items-center space-x-2">
+            <span className="text-xs text-slate-450 font-bold uppercase tracking-wider hidden sm:inline">Vai trò:</span>
+            <Select
+              value={selectedRole}
+              onChange={(val) => setSelectedRole(val)}
+              className="w-40 h-10"
+              options={[
+                { value: 'all', label: 'Tất cả vai trò' },
+                ...USER_ROLE_OPTIONS,
+              ]}
+            />
+          </div>
+
+          <div className="flex items-center space-x-2">
+            <span className="text-xs text-slate-450 font-bold uppercase tracking-wider hidden sm:inline">Trạng thái:</span>
+            <Select
+              value={selectedStatus}
+              onChange={(val) => setSelectedStatus(val)}
+              className="w-36 h-10"
+              options={[
+                { value: 'all', label: 'Tất cả trạng thái' },
+                { value: 'active', label: 'Hoạt động' },
+                { value: 'inactive', label: 'Đang khóa' }
+              ]}
+            />
+          </div>
+        </Space>
+      </div>
+
+      <UserTable
+        users={users}
+        loading={loading}
+        onEdit={handleEditUserClick}
+        onDelete={handleDeleteUser}
+        onViewDetails={handleViewDetailsClick}
+        onToggleStatus={handleToggleStatus}
+        onResetPassword={handleResetPassword}
+      />
+
+      <UserFormModal
+        open={formModalOpen}
+        onCancel={() => setFormModalOpen(false)}
+        onSave={handleSaveUser}
+        editingUser={editingUser}
+        submitting={submitting}
+      />
+
+      <Modal
+        open={detailsModalOpen}
+        title={
+          <span className="text-base font-extrabold text-slate-800 dark:text-slate-100 uppercase tracking-wide">
+            Hồ sơ người dùng chi tiết
+          </span>
+        }
+        footer={[
+          <Button key="close" type="primary" onClick={() => setDetailsModalOpen(false)} className="bg-blue-600 font-bold">
+            Đóng cửa sổ
+          </Button>
+        ]}
+        onCancel={() => setDetailsModalOpen(false)}
+        width={600}
+        destroyOnClose
+        className="dark:bg-slate-900"
+      >
+        {viewingUser && (
+          <div className="pt-4 space-y-6">
+            <div className="flex items-center space-x-4 bg-slate-50 dark:bg-slate-850 p-4 rounded-xl border border-slate-100 dark:border-slate-800/80">
+              <Avatar 
+                size={64} 
+                className="bg-gradient-to-br from-blue-500 to-indigo-600 text-white font-extrabold text-xl shadow-md"
+              >
+                {viewingUser.fullName.charAt(0).toUpperCase()}
+              </Avatar>
+              <div className="space-y-1">
+                <h4 className="text-base font-extrabold text-slate-800 dark:text-slate-200">{viewingUser.fullName}</h4>
+                <div className="flex items-center space-x-2">
+                  <Tag color={getRoleTagColor(viewingUser.role)} className="rounded-full px-2 py-0.5 border-none font-bold text-[9px] uppercase tracking-wider">
+                    {ROLE_LABELS[viewingUser.role]}
+                  </Tag>
+                  <Badge 
+                    status={viewingUser.isActive ? 'success' : 'error'} 
+                    text={
+                      <span className={`text-xs font-bold ${viewingUser.isActive ? 'text-emerald-500' : 'text-rose-500'}`}>
+                        {viewingUser.isActive ? 'Tài khoản hoạt động' : 'Tài khoản đã khóa'}
+                      </span>
+                    } 
+                  />
+                </div>
+              </div>
+            </div>
+
+            <Descriptions bordered size="small" column={1} className="dark:text-slate-350">
+              <Descriptions.Item label={<span className="font-bold text-slate-500 dark:text-slate-400 text-xs">Mã định danh ID</span>}>
+                <span className="font-mono text-xs text-slate-600 dark:text-slate-300">{viewingUser._id}</span>
+              </Descriptions.Item>
+              <Descriptions.Item label={<span className="font-bold text-slate-500 dark:text-slate-400 text-xs">Họ và tên</span>}>
+                <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">{viewingUser.fullName}</span>
+              </Descriptions.Item>
+              <Descriptions.Item label={<span className="font-bold text-slate-500 dark:text-slate-400 text-xs">Địa chỉ Email</span>}>
+                <span className="font-mono text-xs text-slate-650 dark:text-slate-300">{viewingUser.email}</span>
+              </Descriptions.Item>
+              {viewingUser.studentId && (
+                <Descriptions.Item label={<span className="font-bold text-slate-500 dark:text-slate-400 text-xs">Mã sinh viên</span>}>
+                  <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">{viewingUser.studentId}</span>
+                </Descriptions.Item>
+              )}
+              <Descriptions.Item label={<span className="font-bold text-slate-500 dark:text-slate-400 text-xs">Vai trò hệ thống</span>}>
+                <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">{ROLE_LABELS[viewingUser.role]}</span>
+              </Descriptions.Item>
+              <Descriptions.Item label={<span className="font-bold text-slate-500 dark:text-slate-400 text-xs">Đơn vị / Khoa ban</span>}>
+                <span className="text-xs font-medium text-slate-700 dark:text-slate-200">
+                  {viewingUser.department || viewingUser.faculty || 'Toàn trường'}
+                </span>
+              </Descriptions.Item>
+              {viewingUser.phone && (
+                <Descriptions.Item label={<span className="font-bold text-slate-500 dark:text-slate-400 text-xs">Số điện thoại</span>}>
+                  <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">{viewingUser.phone}</span>
+                </Descriptions.Item>
+              )}
+              <Descriptions.Item label={<span className="font-bold text-slate-500 dark:text-slate-400 text-xs">Ngày khởi tạo</span>}>
+                <span className="text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center">
+                  <CalendarOutlined className="mr-1.5 text-slate-450" />
+                  {new Date(viewingUser.createdAt).toLocaleString('vi-VN')}
+                </span>
+              </Descriptions.Item>
+              {viewingUser.lastLoginAt && (
+                <Descriptions.Item label={<span className="font-bold text-slate-500 dark:text-slate-400 text-xs">Đăng nhập gần nhất</span>}>
+                  <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                    {new Date(viewingUser.lastLoginAt).toLocaleString('vi-VN')}
+                  </span>
+                </Descriptions.Item>
+              )}
+              <Descriptions.Item label={<span className="font-bold text-slate-500 dark:text-slate-400 text-xs">Chứng thư số</span>}>
+                <span className="text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center">
+                  <SafetyCertificateOutlined className="mr-1.5 text-emerald-500" />
+                  {viewingUser.role === 'student' ? 'Đã liên kết SmartCA (Lớp cá nhân)' : 'Đã đăng ký USB Token HSM chính chủ'}
+                </span>
+              </Descriptions.Item>
+            </Descriptions>
+          </div>
+        )}
+      </Modal>
+    </div>
+  );
+}

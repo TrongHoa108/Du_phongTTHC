@@ -1,0 +1,75 @@
+/* Light theme */
+.ant-layout {
+  background: var(--app-bg) !important;
+}
+
+.ant-layout-header {
+  background: var(--app-surface) !important;
+  border-bottom: 1px solid var(--app-border);
+}
+
+.ant-layout-sider {
+  background: var(--app-surface) !important;
+}
+
+.ant-menu-light .ant-menu-item {
+  border-radius: 8px;
+  margin: 2px 8px;
+  width: calc(100% - 16px);
+}
+
+.ant-menu-light .ant-menu-item-selected {
+  font-weight: 600;
+}
+
+.ant-card {
+  border-color: var(--app-border) !important;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06) !important;
+}
+
+.ant-table-thead > tr > th {
+  font-weight: 600 !important;
+}
+
+.ant-spin-text {
+  color: var(--app-text-muted) !important;
+}
+
+/* Dark theme overrides */
+html.dark .ant-card {
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3) !important;
+}
+
+html.dark .ant-table-tbody > tr:hover > td {
+  background: #334155 !important;
+}
+
+html.dark .ant-dropdown-menu {
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4) !important;
+}
+
+/* Responsive layout */
+.ant-layout-content {
+  max-width: 100%;
+}
+
+.ant-table-wrapper {
+  max-width: 100%;
+}
+
+@media (max-width: 767px) {
+  .ant-table-pagination {
+    flex-wrap: wrap;
+    row-gap: 8px;
+    justify-content: center !important;
+  }
+
+  .ant-modal {
+    max-width: calc(100vw - 16px) !important;
+    margin: 8px auto !important;
+  }
+
+  .ant-drawer-content-wrapper {
+    max-width: 85vw;
+  }
+}

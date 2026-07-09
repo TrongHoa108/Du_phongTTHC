@@ -1,0 +1,426 @@
+import { useEffect, useMemo, useState } from 'react';
+import { GoogleLogin, type CredentialResponse } from '@react-oauth/google';
+import { Alert, Avatar, Button, Card, Col, DatePicker, Descriptions, Divider, Form, Image, Input, Popconfirm, Row, Select, Space, Upload, message } from 'antd';
+import { CameraOutlined, DeleteOutlined, EyeOutlined, GoogleOutlined, UserOutlined } from '@ant-design/icons';
+import ImgCrop from 'antd-img-crop';
+import dayjs, { type Dayjs } from 'dayjs';
+import { PageHeader } from '@/shared/components/ui/PageHeader';
+import { useAppDispatch, useAppSelector } from '@/store/hooks';
+import { ROLE_LABELS } from '@/shared/constants/roles';
+import { setUser } from '@/features/auth/store/authSlice';
+import { accountApi } from '../services/accountApi';
+import { getErrorMessage } from '@/shared/utils/errorHandler';
+import { normalizePhoneInput, optionalPhoneRule, PHONE_MAX_LENGTH } from '@/shared/utils/phoneInput';
+
+export function AccountSettingsPage() {
+  const dispatch = useAppDispatch();
+  const user = useAppSelector((state) => state.auth.user);
+  const [profileForm] = Form.useForm();
+  const [passwordForm] = Form.useForm();
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [changingPassword, setChangingPassword] = useState(false);
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [linkingGoogle, setLinkingGoogle] = useState(false);
+  const googleLoginEnabled = Boolean(import.meta.env.VITE_GOOGLE_CLIENT_ID);
+
+  const initialProfileValues = useMemo(
+    () => ({
+      fullName: user?.fullName,
+      phone: user?.phone,
+      address: user?.address,
+      gender: user?.gender ?? undefined,
+      dateOfBirth: user?.dateOfBirth ? dayjs(user.dateOfBirth) : null,
+    }),
+    [user],
+  );
+
+  useEffect(() => {
+    profileForm.setFieldsValue(initialProfileValues);
+  }, [initialProfileValues, profileForm]);
+
+  const handleUpdateProfile = async (values: {
+    fullName: string;
+    phone?: string;
+    address?: string;
+    gender?: 'male' | 'female' | 'other';
+    dateOfBirth?: Dayjs | null;
+  }) => {
+    try {
+      setSavingProfile(true);
+      const response = await accountApi.updateMe({
+        fullName: values.fullName.trim(),
+        phone: values.phone || undefined,
+        address: values.address?.trim(),
+        gender: values.gender ?? null,
+        dateOfBirth: values.dateOfBirth ? values.dateOfBirth.toISOString() : null,
+      });
+      dispatch(setUser(response.data.data));
+      message.success('Đã cập nhật thông tin cá nhân');
+    } catch (error) {
+      message.error(getErrorMessage(error));
+    } finally {
+      setSavingProfile(false);
+    }
+  };
+
+  const handleChangePassword = async (values: {
+    currentPassword: string;
+    newPassword: string;
+    confirmPassword: string;
+  }) => {
+    try {
+      setChangingPassword(true);
+      await accountApi.changePassword(values);
+      message.success('Đổi mật khẩu thành công');
+      passwordForm.resetFields();
+    } catch (error) {
+      message.error(getErrorMessage(error));
+    } finally {
+      setChangingPassword(false);
+    }
+  };
+
+  const handleUploadAvatar = async (file: File) => {
+    try {
+      setUploadingAvatar(true);
+      const response = await accountApi.uploadAvatar(file);
+      dispatch(setUser(response.data.data));
+      message.success('Đã cập nhật ảnh đại diện');
+    } catch (error) {
+      message.error(getErrorMessage(error));
+    } finally {
+      setUploadingAvatar(false);
+    }
+    return false;
+  };
+
+  const handleDeleteAvatar = async () => {
+    try {
+      setUploadingAvatar(true);
+      const response = await accountApi.deleteAvatar();
+      dispatch(setUser(response.data.data));
+      message.success('Đã xóa ảnh đại diện');
+    } catch (error) {
+      message.error(getErrorMessage(error));
+    } finally {
+      setUploadingAvatar(false);
+    }
+  };
+
+  const handleLinkGoogle = async (credentialResponse: CredentialResponse) => {
+    if (!credentialResponse.credential) {
+      message.error('Không nhận được xác thực Google');
+      return;
+    }
+
+    try {
+      setLinkingGoogle(true);
+      const response = await accountApi.linkGoogle({ idToken: credentialResponse.credential });
+      dispatch(setUser(response.data.data));
+      message.success('Đã liên kết Google thành công');
+    } catch (error) {
+      message.error(getErrorMessage(error));
+    } finally {
+      setLinkingGoogle(false);
+    }
+  };
+
+  const handleUnlinkGoogle = async () => {
+    try {
+      setLinkingGoogle(true);
+      const response = await accountApi.unlinkGoogle();
+      dispatch(setUser(response.data.data));
+      message.success('Đã hủy liên kết Google');
+    } catch (error) {
+      message.error(getErrorMessage(error));
+    } finally {
+      setLinkingGoogle(false);
+    }
+  };
+
+  return (
+    <div>
+      <PageHeader
+        title="Tài khoản & chữ ký số"
+        subtitle="Thông tin cá nhân và cấu hình chữ ký điện tử"
+      />
+
+      <Card className="mb-4">
+        <Descriptions title="Thông tin tài khoản" column={1} bordered size="small">
+          <Descriptions.Item label="Họ và tên">{user?.fullName}</Descriptions.Item>
+          <Descriptions.Item label="Email">{user?.email}</Descriptions.Item>
+          <Descriptions.Item label="Vai trò">
+            {user?.role ? ROLE_LABELS[user.role] : '—'}
+          </Descriptions.Item>
+          <Descriptions.Item label="Số điện thoại">{user?.phone || '—'}</Descriptions.Item>
+          <Descriptions.Item label="Mã sinh viên">{user?.studentId || '—'}</Descriptions.Item>
+          <Descriptions.Item label="Khoa">{user?.faculty || '—'}</Descriptions.Item>
+          <Descriptions.Item label="Bộ môn / đơn vị">{user?.department || '—'}</Descriptions.Item>
+          <Descriptions.Item label="Đăng nhập gần nhất">
+            {user?.lastLoginAt ? dayjs(user.lastLoginAt).format('DD/MM/YYYY HH:mm') : '—'}
+          </Descriptions.Item>
+        </Descriptions>
+      </Card>
+
+      <Row gutter={[16, 16]} className="mb-4">
+        <Col xs={24} lg={8}>
+          <Card title="Ảnh đại diện">
+            <div className="flex flex-col items-center gap-4">
+              <Avatar
+                size={120}
+                src={user?.avatar || undefined}
+                icon={<UserOutlined />}
+                className="bg-blue-100 text-blue-600"
+              />
+
+              <Space wrap className="justify-center">
+                <ImgCrop
+                  rotationSlider
+                  aspect={1}
+                  quality={1}
+                  cropShape="round"
+                  showGrid
+                  modalTitle="Cắt ảnh đại diện"
+                  modalOk="Lưu ảnh"
+                  modalCancel="Hủy"
+                >
+                  <Upload
+                    accept=".jpg,.jpeg,.png,.webp"
+                    showUploadList={false}
+                    beforeUpload={(file) => {
+                      const isImage = ['image/jpeg', 'image/png', 'image/webp'].includes(file.type);
+                      if (!isImage) {
+                        message.error('Chỉ chấp nhận ảnh JPG, PNG hoặc WEBP');
+                        return Upload.LIST_IGNORE;
+                      }
+                      const isUnderLimit = file.size / 1024 / 1024 < 3;
+                      if (!isUnderLimit) {
+                        message.error('Ảnh đại diện phải nhỏ hơn 3MB');
+                        return Upload.LIST_IGNORE;
+                      }
+                      void handleUploadAvatar(file);
+                      return false;
+                    }}
+                  >
+                    <Button icon={<CameraOutlined />} loading={uploadingAvatar}>
+                      {user?.avatar ? 'Đổi ảnh' : 'Tải ảnh'}
+                    </Button>
+                  </Upload>
+                </ImgCrop>
+
+                <Button
+                  icon={<EyeOutlined />}
+                  onClick={() => setPreviewOpen(true)}
+                  disabled={!user?.avatar}
+                >
+                  Xem ảnh
+                </Button>
+
+                <Popconfirm
+                  title="Xóa ảnh đại diện?"
+                  description="Ảnh hiện tại sẽ bị xóa khỏi tài khoản."
+                  onConfirm={handleDeleteAvatar}
+                  okText="Xóa"
+                  cancelText="Hủy"
+                  disabled={!user?.avatar}
+                >
+                  <Button danger icon={<DeleteOutlined />} disabled={!user?.avatar} loading={uploadingAvatar}>
+                    Xóa ảnh
+                  </Button>
+                </Popconfirm>
+              </Space>
+
+              <p className="text-xs text-slate-500 text-center mb-0">
+                Hỗ trợ JPG, PNG, WEBP. Dung lượng tối đa 3MB. Có thể cắt, xoay và chỉnh khung ảnh trước khi lưu.
+              </p>
+            </div>
+
+            {user?.avatar && (
+              <Image
+                src={user.avatar}
+                alt="Ảnh đại diện"
+                preview={{
+                  visible: previewOpen,
+                  onVisibleChange: setPreviewOpen,
+                }}
+                className="hidden"
+              />
+            )}
+          </Card>
+        </Col>
+
+        <Col xs={24} lg={8}>
+          <Card title="Cập nhật thông tin cá nhân">
+            <Form
+              form={profileForm}
+              layout="vertical"
+              initialValues={initialProfileValues}
+              onFinish={handleUpdateProfile}
+            >
+              <Form.Item
+                name="fullName"
+                label="Họ và tên"
+                rules={[{ required: true, message: 'Vui lòng nhập họ và tên' }]}
+              >
+                <Input placeholder="Nhập họ và tên" />
+              </Form.Item>
+
+              <Row gutter={12}>
+                <Col xs={24} md={12}>
+                  <Form.Item
+                    name="phone"
+                    label="Số điện thoại"
+                    normalize={normalizePhoneInput}
+                    rules={[optionalPhoneRule]}
+                  >
+                    <Input placeholder="0901234567" maxLength={PHONE_MAX_LENGTH} inputMode="numeric" />
+                  </Form.Item>
+                </Col>
+                <Col xs={24} md={12}>
+                  <Form.Item name="gender" label="Giới tính">
+                    <Select
+                      allowClear
+                      placeholder="Chọn giới tính"
+                      options={[
+                        { value: 'male', label: 'Nam' },
+                        { value: 'female', label: 'Nữ' },
+                        { value: 'other', label: 'Khác' },
+                      ]}
+                    />
+                  </Form.Item>
+                </Col>
+              </Row>
+
+              <Form.Item name="dateOfBirth" label="Ngày sinh">
+                <DatePicker className="w-full" format="DD/MM/YYYY" />
+              </Form.Item>
+
+              <Form.Item name="address" label="Địa chỉ liên hệ">
+                <Input.TextArea rows={3} placeholder="Nhập địa chỉ liên hệ" />
+              </Form.Item>
+
+              <Space>
+                <Button type="primary" htmlType="submit" loading={savingProfile}>
+                  Lưu thay đổi
+                </Button>
+                <Button onClick={() => profileForm.resetFields()}>Đặt lại</Button>
+              </Space>
+            </Form>
+          </Card>
+        </Col>
+
+        <Col xs={24} lg={8}>
+          <Card title="Đổi mật khẩu">
+            <Form form={passwordForm} layout="vertical" onFinish={handleChangePassword}>
+              <Form.Item
+                name="currentPassword"
+                label="Mật khẩu hiện tại"
+                rules={[{ required: true, message: 'Vui lòng nhập mật khẩu hiện tại' }]}
+              >
+                <Input.Password placeholder="Nhập mật khẩu hiện tại" />
+              </Form.Item>
+
+              <Form.Item
+                name="newPassword"
+                label="Mật khẩu mới"
+                rules={[
+                  { required: true, message: 'Vui lòng nhập mật khẩu mới' },
+                  { min: 8, message: 'Mật khẩu mới phải có ít nhất 8 ký tự' },
+                ]}
+              >
+                <Input.Password placeholder="Nhập mật khẩu mới" />
+              </Form.Item>
+
+              <Form.Item
+                name="confirmPassword"
+                label="Xác nhận mật khẩu mới"
+                dependencies={['newPassword']}
+                rules={[
+                  { required: true, message: 'Vui lòng xác nhận mật khẩu mới' },
+                  ({ getFieldValue }) => ({
+                    validator(_, value) {
+                      if (!value || getFieldValue('newPassword') === value) {
+                        return Promise.resolve();
+                      }
+                      return Promise.reject(new Error('Xác nhận mật khẩu không khớp'));
+                    },
+                  }),
+                ]}
+              >
+                <Input.Password placeholder="Nhập lại mật khẩu mới" />
+              </Form.Item>
+
+              <Button type="primary" htmlType="submit" loading={changingPassword}>
+                Cập nhật mật khẩu
+              </Button>
+            </Form>
+          </Card>
+        </Col>
+      </Row>
+
+      <Card title="Bảo mật & liên kết tài khoản">
+        <div className="mb-6">
+          <div className="flex items-center gap-2 mb-2">
+            <GoogleOutlined className="text-lg text-red-500" />
+            <span className="font-medium">Đăng nhập bằng Google</span>
+          </div>
+          <p className="text-slate-500 text-sm mb-3">
+            Chỉ cho phép đăng nhập Google khi email Google trùng đúng email tài khoản hệ thống và đã được liên kết trước.
+          </p>
+          <Alert
+            type={user?.googleLinked ? 'success' : 'info'}
+            showIcon
+            className="mb-4"
+            message={user?.googleLinked ? 'Tài khoản đã liên kết Google' : 'Tài khoản chưa liên kết Google'}
+            description={
+              user?.googleLinked
+                ? `Google liên kết: ${user.googleEmail || user.email}`
+                : 'Bạn cần liên kết Google tại đây trước khi có thể dùng nút Đăng nhập với Google ở màn hình đăng nhập.'
+            }
+          />
+
+          {googleLoginEnabled ? (
+            <Space direction="vertical" size="middle">
+              {!user?.googleLinked ? (
+                <GoogleLogin
+                  onSuccess={handleLinkGoogle}
+                  onError={() => message.error('Liên kết Google thất bại. Vui lòng thử lại.')}
+                  text="continue_with"
+                  shape="pill"
+                />
+              ) : (
+                <Popconfirm
+                  title="Hủy liên kết Google?"
+                  description="Sau khi hủy, bạn sẽ không thể đăng nhập bằng Google cho đến khi liên kết lại."
+                  onConfirm={handleUnlinkGoogle}
+                  okText="Hủy liên kết"
+                  cancelText="Đóng"
+                >
+                  <Button danger loading={linkingGoogle}>
+                    Hủy liên kết Google
+                  </Button>
+                </Popconfirm>
+              )}
+            </Space>
+          ) : (
+            <Alert
+              type="warning"
+              showIcon
+              message="Google Login chưa được cấu hình"
+              description="Cần khai báo VITE_GOOGLE_CLIENT_ID ở frontend để hiện nút liên kết Google."
+            />
+          )}
+        </div>
+
+        <Divider />
+        <Alert
+          type="info"
+          showIcon
+          message="Tạm thời chữ ký số vẫn ở chế độ xem thông tin"
+          description="Bước tiếp theo có thể bổ sung upload ảnh chữ ký, xem trước và áp dụng vào tài liệu khi ký duyệt."
+        />
+      </Card>
+    </div>
+  );
+}
