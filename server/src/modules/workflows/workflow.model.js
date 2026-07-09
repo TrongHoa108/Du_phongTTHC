@@ -17,8 +17,6 @@ const workflowStepSchema = new mongoose.Schema(
 const workflowSchema = new mongoose.Schema(
   {
     name: { type: String, required: true },
-    formId: { type: mongoose.Schema.Types.ObjectId, ref: 'FormTemplate' },
-    loaiDonId: { type: mongoose.Schema.Types.ObjectId, ref: 'LoaiDon' },
     isDefault: { type: Boolean, default: false },
     steps: [workflowStepSchema],
     isActive: { type: Boolean, default: true },
@@ -26,12 +24,8 @@ const workflowSchema = new mongoose.Schema(
   { timestamps: true },
 );
 
-workflowSchema.index({ loaiDonId: 1 }, { unique: true, sparse: true });
-
 const workflowInstanceSchema = new mongoose.Schema(
   {
-    submissionId: { type: mongoose.Schema.Types.ObjectId, ref: 'Submission', sparse: true },
-    generatedFileId: { type: mongoose.Schema.Types.ObjectId, ref: 'GeneratedFile', sparse: true },
     workflowId: { type: mongoose.Schema.Types.ObjectId, ref: 'Workflow' },
     currentStepOrder: { type: Number, default: 1 },
     status: {
@@ -48,7 +42,6 @@ const workflowInstanceSchema = new mongoose.Schema(
         action: String,
         comment: String,
         handledAt: Date,
-        signatureId: { type: mongoose.Schema.Types.ObjectId, ref: 'Signature' },
       },
     ],
     startedAt: Date,

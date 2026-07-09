@@ -3,16 +3,12 @@ import { API_ENDPOINTS } from '@/shared/constants/apiEndpoints';
 import type { ApiResponse } from '@/shared/types/api.types';
 import type {
   ApproverRoleOption,
-  FormWorkflowConfigResponse,
-  FormWorkflowOption,
   PendingTask,
   ProcessedTask,
   WorkflowAction,
   WorkflowConfig,
   WorkflowStep,
 } from '../types/workflows.types';
-
-export const DEFAULT_WORKFLOW_KEY = '__default__';
 
 export const workflowsApi = {
   getDefaultConfig: () =>
@@ -22,22 +18,6 @@ export const workflowsApi = {
     axiosInstance.put<ApiResponse<WorkflowConfig>>(`${API_ENDPOINTS.WORKFLOWS}/config/default`, {
       steps,
     }),
-
-  listFormConfigs: () =>
-    axiosInstance.get<ApiResponse<FormWorkflowOption[]>>(
-      `${API_ENDPOINTS.WORKFLOWS}/config/forms`,
-    ),
-
-  getFormConfig: (formType: 'word' | 'manual', formId: string) =>
-    axiosInstance.get<ApiResponse<FormWorkflowConfigResponse>>(
-      `${API_ENDPOINTS.WORKFLOWS}/config/forms/${formType}/${formId}`,
-    ),
-
-  updateFormConfig: (formType: 'word' | 'manual', formId: string, steps: WorkflowStep[]) =>
-    axiosInstance.put<ApiResponse<FormWorkflowConfigResponse>>(
-      `${API_ENDPOINTS.WORKFLOWS}/config/forms/${formType}/${formId}`,
-      { steps },
-    ),
 
   getApproverRoles: () =>
     axiosInstance.get<ApiResponse<ApproverRoleOption[]>>(

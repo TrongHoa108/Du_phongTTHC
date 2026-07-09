@@ -1,14 +1,11 @@
-import { Submission } from '../forms/form.model.js';
-import { SUBMISSION_STATUS } from '../../shared/constants/submissionStatus.js';
+import { WorkflowInstance } from '../workflows/workflow.model.js';
 
-export const getStats = async (user) => {
-  const baseFilter = user.role === 'student' ? { submittedBy: user.id } : {};
-
+export const getStats = async () => {
   const [total, pending, completed, rejected] = await Promise.all([
-    Submission.countDocuments(baseFilter),
-    Submission.countDocuments({ ...baseFilter, status: SUBMISSION_STATUS.IN_REVIEW }),
-    Submission.countDocuments({ ...baseFilter, status: SUBMISSION_STATUS.COMPLETED }),
-    Submission.countDocuments({ ...baseFilter, status: SUBMISSION_STATUS.REJECTED }),
+    WorkflowInstance.countDocuments(),
+    WorkflowInstance.countDocuments({ status: { $in: ['pending', 'in_progress'] } }),
+    WorkflowInstance.countDocuments({ status: 'completed' }),
+    WorkflowInstance.countDocuments({ status: 'rejected' }),
   ]);
 
   return {

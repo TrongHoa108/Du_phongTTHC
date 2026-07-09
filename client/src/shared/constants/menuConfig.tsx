@@ -2,10 +2,8 @@ import type { ReactNode } from 'react';
 import {
   DashboardOutlined,
   UserOutlined,
-  FileTextOutlined,
   PartitionOutlined,
   CheckCircleOutlined,
-  FolderOpenOutlined,
   BellOutlined,
   AreaChartOutlined,
   HistoryOutlined,
@@ -50,10 +48,7 @@ export function getSidebarMenuItems(role?: Role | string): SidebarMenuItem[] {
       { key: '/organization/lop-sinh-vien', icon: <TeamOutlined />, label: 'Lớp & Sinh viên' },
       { key: '/organization/giang-vien', icon: <ReadOutlined />, label: 'Giảng viên' },
       { key: '/organization/quyen', icon: <SafetyOutlined />, label: 'Quản lý quyền' },
-      { key: '/forms', icon: <FileTextOutlined />, label: 'Mẫu Word gốc' },
-      { key: '/manual-forms/admin', icon: <FileTextOutlined />, label: 'Biểu mẫu nhập tay' },
       { key: '/workflows/pending', icon: <PartitionOutlined />, label: pendingLabel(r) },
-      { key: '/requests', icon: <FolderOpenOutlined />, label: 'Danh sách yêu cầu' },
       { key: '/notifications', icon: <BellOutlined />, label: 'Thông báo' },
       { key: '/reports', icon: <AreaChartOutlined />, label: 'Báo cáo & Thống kê' },
       { key: '/audit-logs', icon: <HistoryOutlined />, label: 'Nhật ký hệ thống' },
@@ -64,9 +59,6 @@ export function getSidebarMenuItems(role?: Role | string): SidebarMenuItem[] {
   if (isStudent(r)) {
     return [
       { key: '/dashboard', icon: <DashboardOutlined />, label: 'Tổng quan' },
-      { key: '/forms', icon: <FileTextOutlined />, label: 'Mẫu Word thủ tục' },
-      { key: '/manual-forms', icon: <FileTextOutlined />, label: 'Biểu mẫu điện tử' },
-      { key: '/requests', icon: <FolderOpenOutlined />, label: 'Đơn của tôi' },
       { key: '/notifications', icon: <BellOutlined />, label: 'Thông báo' },
       { key: '/account', icon: <IdcardOutlined />, label: 'Tài khoản' },
     ];
@@ -77,7 +69,6 @@ export function getSidebarMenuItems(role?: Role | string): SidebarMenuItem[] {
       { key: '/dashboard', icon: <DashboardOutlined />, label: 'Tổng quan' },
       { key: '/workflows/pending', icon: <PartitionOutlined />, label: pendingLabel(r) },
       { key: '/workflows/processed', icon: <CheckCircleOutlined />, label: 'Hồ sơ đã ký / đã xử lý' },
-      { key: '/requests', icon: <FolderOpenOutlined />, label: 'Danh sách yêu cầu' },
       { key: '/notifications', icon: <BellOutlined />, label: 'Thông báo' },
       { key: '/account', icon: <IdcardOutlined />, label: 'Tài khoản & chữ ký số' },
     ];
@@ -95,7 +86,6 @@ export const ADMIN_ONLY_PATHS = [
   '/organization/quyen',
   '/audit-logs',
   '/settings',
-  '/manual-forms/admin',
 ];
 
 /** Route chỉ cán bộ ký/duyệt (không gồm sinh viên) */
@@ -122,22 +112,6 @@ export function canAccessPath(path: string, role?: string): boolean {
 
   if (path.startsWith('/reports')) {
     return role === ROLES.ADMIN;
-  }
-
-  if (path.startsWith('/requests')) {
-    return role === ROLES.ADMIN || isStaff(role) || role === ROLES.STUDENT;
-  }
-
-  if (path.startsWith('/forms') && role !== ROLES.ADMIN && role !== ROLES.STUDENT) {
-    return false;
-  }
-
-  if (path.startsWith('/manual-forms/admin')) {
-    return role === ROLES.ADMIN;
-  }
-
-  if (path.startsWith('/manual-forms') && role !== ROLES.ADMIN && role !== ROLES.STUDENT) {
-    return false;
   }
 
   return true;

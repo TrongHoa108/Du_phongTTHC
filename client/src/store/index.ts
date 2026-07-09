@@ -1,7 +1,6 @@
 import { configureStore } from '@reduxjs/toolkit';
 import { authReducer } from '@/features/auth/store/authSlice';
 import { dashboardReducer } from '@/features/dashboard/store/dashboardSlice';
-import { formsReducer } from '@/features/forms/store/formsSlice';
 import { workflowsReducer } from '@/features/workflows/store/workflowsSlice';
 import { notificationsReducer } from '@/features/notifications/store/notificationsSlice';
 import { reportsReducer } from '@/features/reports/store/reportsSlice';
@@ -12,7 +11,6 @@ export const store = configureStore({
   reducer: {
     auth: authReducer,
     dashboard: dashboardReducer,
-    forms: formsReducer,
     workflows: workflowsReducer,
     notifications: notificationsReducer,
     reports: reportsReducer,

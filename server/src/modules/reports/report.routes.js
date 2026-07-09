@@ -15,7 +15,6 @@ router.use(authorize(
   ROLES.ADMIN,
 ));
 
-router.get('/submissions', asyncHandler(reportController.getSubmissionStats));
 router.get('/workflow-performance', asyncHandler(reportController.getWorkflowPerformance));
 router.get('/export', asyncHandler(reportController.exportReport));
 

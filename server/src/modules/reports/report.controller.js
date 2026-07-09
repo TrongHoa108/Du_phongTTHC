@@ -1,11 +1,6 @@
 import * as reportService from './report.service.js';
 import { successResponse } from '../../shared/utils/apiResponse.js';
 
-export const getSubmissionStats = async (req, res) => {
-  const stats = await reportService.getSubmissionStats(req.query);
-  return successResponse(res, stats);
-};
-
 export const getWorkflowPerformance = async (req, res) => {
   const stats = await reportService.getWorkflowPerformance(req.query);
   return successResponse(res, stats);

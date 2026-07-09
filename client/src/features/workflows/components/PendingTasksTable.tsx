@@ -17,7 +17,7 @@ export function PendingTasksTable({
 }: PendingTasksTableProps) {
   const columns = [
     { title: 'Mã hồ sơ', dataIndex: 'submissionCode', key: 'submissionCode' },
-    { title: 'Biểu mẫu', dataIndex: 'formName', key: 'formName' },
+    { title: 'Hồ sơ', dataIndex: 'formName', key: 'formName' },
     { title: 'Người nộp', dataIndex: 'submittedBy', key: 'submittedBy' },
     {
       title: 'Bước hiện tại',

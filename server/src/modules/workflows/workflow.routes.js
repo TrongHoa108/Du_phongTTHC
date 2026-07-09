@@ -10,29 +10,15 @@ import { asyncHandler } from '../../shared/utils/asyncHandler.js';
 
 import { ROLES } from '../../config/roles.js';
 
-
-
 const router = Router();
 
-
-
 router.use(authenticate);
-
-
 
 router.get('/config/default', asyncHandler(workflowController.getDefaultConfig));
 
 router.put('/config/default', authorize(ROLES.ADMIN), asyncHandler(workflowController.updateDefaultConfig));
 
 router.get('/config/approver-roles', asyncHandler(workflowController.getApproverRoles));
-
-router.get('/config/forms', asyncHandler(workflowController.listFormConfigs));
-
-router.get('/config/forms/:formType/:formId', asyncHandler(workflowController.getFormConfig));
-
-router.put('/config/forms/:formType/:formId', authorize(ROLES.ADMIN), asyncHandler(workflowController.updateFormConfig));
-
-
 
 router.get('/pending', asyncHandler(workflowController.getPending));
 
@@ -46,8 +32,4 @@ router.post('/:fileId/return', asyncHandler(workflowController.returnToStudent))
 
 router.get('/:fileId/history', asyncHandler(workflowController.getHistory));
 
-
-
 export default router;
-
-

@@ -13,7 +13,6 @@
     "db:cleanup": "node src/database/runCleanup.js",
     "db:fix-admin": "node src/database/scripts/fixAdminAccount.js",
     "seed:staff-roles": "node src/database/scripts/seedStaffRoleUsers.js",
-    "seed:demo-form": "node src/database/scripts/seedDemoForm.js",
     "email:test": "node src/scripts/testSmtp.js",
     "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js"
   },
