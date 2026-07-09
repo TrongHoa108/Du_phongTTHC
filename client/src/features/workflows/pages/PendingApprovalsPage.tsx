@@ -84,6 +84,22 @@ export function PendingApprovalsPage() {
     }
   };
 
+  const handleView = async (task: PendingTask) => {
+    if (!task.fileUrl) {
+      message.warning('Hồ sơ này chưa có file đính kèm để xem');
+      return;
+    }
+    try {
+      const blob = await workflowsApi.viewSubmissionFile(task.fileUrl);
+      const fileUrl = URL.createObjectURL(blob);
+      window.open(fileUrl, '_blank', 'noopener,noreferrer');
+      setTimeout(() => URL.revokeObjectURL(fileUrl), 60_000);
+    } catch (error: unknown) {
+      const err = error as { response?: { data?: { message?: string } } };
+      message.error(err.response?.data?.message || 'Không thể mở file hồ sơ');
+    }
+  };
+
   return (
     <div>
       <PageHeader title={pageTitle} subtitle={pageSubtitle} />
@@ -101,6 +117,7 @@ export function PendingApprovalsPage() {
           <PendingTasksTable
             tasks={tasks}
             loading={loading}
+            onView={handleView}
             onApprove={handleApprove}
             onReject={handleReject}
           />

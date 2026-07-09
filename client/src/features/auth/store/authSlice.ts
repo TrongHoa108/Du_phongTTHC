@@ -2,7 +2,7 @@ import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit';
 import { authApi } from '../services/authApi';
 import { tokenStorage } from '@/services/storage/tokenStorage';
 import { getErrorMessage } from '@/shared/utils/errorHandler';
-import type { AuthState, GoogleLoginPayload, LoginCredentials, User } from '../types/auth.types';
+import type { AuthState, GoogleLoginPayload, LoginCredentials, LoginResponse, User } from '../types/auth.types';
 
 const initialState: AuthState = {
   user: null,
@@ -41,7 +41,7 @@ export const loginWithGoogle = createAsyncThunk(
         authData.refreshToken,
         payload.rememberMe ?? false,
       );
-      return authData.user;
+      return authData as LoginResponse;
     } catch (error) {
       return rejectWithValue(getErrorMessage(error));
     }
@@ -128,7 +128,7 @@ const authSlice = createSlice({
       })
       .addCase(loginWithGoogle.fulfilled, (state, action) => {
         state.isLoading = false;
-        state.user = action.payload;
+        state.user = action.payload.user;
         state.isAuthenticated = true;
       })
       .addCase(loginWithGoogle.rejected, (state, action) => {

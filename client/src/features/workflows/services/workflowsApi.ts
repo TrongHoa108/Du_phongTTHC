@@ -50,6 +50,14 @@ export const workflowsApi = {
   getProcessed: () =>
     axiosInstance.get<ApiResponse<ProcessedTask[]>>(`${API_ENDPOINTS.WORKFLOWS}/processed`),
 
+  viewSubmissionFile: async (fileUrl: string) => {
+    const response = await axiosInstance.get('/convert-file-and-submit/view-file', {
+      params: { url: fileUrl },
+      responseType: 'blob',
+    });
+    return response.data as Blob;
+  },
+
   approve: (fileId: string, data?: WorkflowAction) =>
     axiosInstance.post(`${API_ENDPOINTS.WORKFLOWS}/${fileId}/approve`, data),
 

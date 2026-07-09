@@ -5,6 +5,23 @@ export const findByEmail = (email) => User.findOne({ email }).select('+password'
 export const findByEmailWithGoogle = (email) =>
   User.findOne({ email }).select('+password +googleSub');
 
+export const findByGoogleSub = (googleSub) =>
+  User.findOne({ googleSub }).select('+googleSub');
+
+export const unlinkGoogleLink = (userId) =>
+  User.findByIdAndUpdate(
+    userId,
+    {
+      $unset: { googleSub: 1 },
+      $set: {
+        googleEmail: null,
+        googlePicture: '',
+        googleLinkedAt: null,
+      },
+    },
+    { new: true },
+  );
+
 export const findById = (id) => User.findById(id);
 
 export const findByIdWithSession = (id) =>

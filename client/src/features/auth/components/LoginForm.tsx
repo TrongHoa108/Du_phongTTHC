@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Form, Input, Button, Card, Checkbox, Tabs, Select, Alert, Steps, Spin, Badge, Divider } from 'antd';
+import { Form, Input, Button, Card, Checkbox, Tabs, Select, Alert, Steps, Spin, Badge, Divider, message } from 'antd';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { GoogleLogin, type CredentialResponse } from '@react-oauth/google';
 import {
@@ -19,7 +19,7 @@ import { useAppDispatch, useAppSelector } from '@/store/hooks';
 import { login, loginWithGoogle, setUser } from '../store/authSlice';
 import { ROLES, ROLE_LABELS, type Role } from '@/shared/constants/roles';
 import { tokenStorage } from '@/services/storage/tokenStorage';
-import { ctutEmailRule } from '@/shared/utils/ctutEmail';
+import { standardEmailRule } from '@/shared/utils/ctutEmail';
 import { getErrorMessage } from '@/shared/utils/errorHandler';
 import { stripAllWhitespace } from '@/shared/utils/formInput';
 import { FORGOT_PASSWORD_EMAIL_KEY } from '../constants/authStorage';
@@ -197,10 +197,15 @@ export function LoginForm() {
     }
 
     try {
-      await dispatch(loginWithGoogle({
+      const authData = await dispatch(loginWithGoogle({
         idToken: credentialResponse.credential,
         rememberMe: form.getFieldValue('remember') ?? false,
       })).unwrap();
+      message.success(
+        authData.linkedGoogleNow
+          ? 'Đã liên kết tài khoản với Google và đăng nhập thành công'
+          : 'Đăng nhập Google thành công',
+      );
       navigate('/dashboard');
     } catch (err: unknown) {
       setErrorMessage(typeof err === 'string' ? err : getErrorMessage(err));
@@ -386,13 +391,13 @@ export function LoginForm() {
                     rules={[
                       { required: true, message: 'Vui lòng nhập Email' },
                       { type: 'email', message: 'Email không đúng định dạng' },
-                      ctutEmailRule,
+                      standardEmailRule,
                       authInputMaxLengthRule,
                     ]}
                   >
                     <Input
                       prefix={<MailOutlined className="text-slate-400 mr-2" />}
-                      placeholder="vidu@student.ctuet.edu.vn"
+                      placeholder="vidu@gmail.com"
                       maxLength={AUTH_INPUT_MAX_LENGTH}
                       className="h-11 rounded-lg border-slate-300 dark:bg-slate-800 dark:border-slate-700 dark:text-white"
                     />

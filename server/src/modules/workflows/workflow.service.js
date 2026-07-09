@@ -7,6 +7,7 @@ import {
 } from './engines/workflowEngine.js';
 import { NotFoundError, ForbiddenError, ValidationError } from '../../shared/errors/AppError.js';
 import { WORKFLOW_APPROVER_ROLES, DEFAULT_WORKFLOW_STEPS } from './workflow.constants.js';
+import * as workflowEmail from './workflowEmail.service.js';
 
 const normalizeSteps = (steps) => {
   if (!Array.isArray(steps) || steps.length === 0) {
@@ -101,6 +102,8 @@ export const startWorkflowForGeneratedFile = async (generatedFileId, userId) => 
     workflowInstanceId: instance._id,
   });
 
+  workflowEmail.queueSubmissionCreated(instance, workflow, userId);
+
   return instance;
 };
 
@@ -115,6 +118,8 @@ const mapInstanceToTask = (instance, workflow) => {
       submissionCode: String(file._id).slice(-6).toUpperCase(),
       formName: file.tenDon,
       submittedBy: file.tenNguoiGui,
+      fileUrl: file.duongDanFile,
+      fileMimeType: file.fileMimeType,
       currentStep: currentStep?.stepName || `Bước ${instance.currentStepOrder}`,
       currentStepRole: currentStep?.role,
       submittedAt: file.createdAt,
@@ -222,6 +227,16 @@ export const approve = async (fileOrSubmissionId, user, { comment }) => {
         currentStepOrder: nextStep.stepOrder,
       });
     }
+
+    workflowEmail.queueStepApproved({
+      instance,
+      workflow,
+      actor: user,
+      completedStep: currentStep,
+      nextStepDef: nextStep.step,
+      isFinal: false,
+      comment,
+    });
   } else {
     instance.status = 'completed';
     instance.completedAt = new Date();
@@ -232,6 +247,16 @@ export const approve = async (fileOrSubmissionId, user, { comment }) => {
         currentStepOrder: instance.currentStepOrder,
       });
     }
+
+    workflowEmail.queueStepApproved({
+      instance,
+      workflow,
+      actor: user,
+      completedStep: currentStep,
+      nextStepDef: null,
+      isFinal: true,
+      comment,
+    });
   }
 
   return instance;
@@ -258,6 +283,13 @@ export const reject = async (fileOrSubmissionId, user, { comment }) => {
   if (instance.generatedFileId) {
     await workflowRepository.updateGeneratedFileStatus(instance.generatedFileId, 'tu_choi');
   }
+
+  workflowEmail.queueRejected({
+    instance,
+    actor: user,
+    completedStep: currentStep,
+    comment,
+  });
 
   return instance;
 };
@@ -286,6 +318,13 @@ export const returnToStudent = async (fileOrSubmissionId, user, { comment }) => 
       currentStepOrder: 0,
     });
   }
+
+  workflowEmail.queueReturned({
+    instance,
+    actor: user,
+    completedStep: currentStep,
+    comment,
+  });
 
   return instance;
 };

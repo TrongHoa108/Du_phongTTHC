@@ -20,6 +20,8 @@ export const ROLES = {
 
   ACADEMIC_ADVISOR: 'academic_advisor',
 
+  LECTURER: 'lecturer',
+
   /** @deprecated dùng department_chair */
 
   FACULTY_ASSISTANT: 'faculty_assistant',
@@ -60,6 +62,8 @@ export const ROLE_LABELS = {
 
   [ROLES.ACADEMIC_ADVISOR]: 'Cố vấn học tập',
 
+  [ROLES.LECTURER]: 'Giảng viên',
+
   [ROLES.FACULTY_ASSISTANT]: 'Trưởng bộ môn',
 
   [ROLES.STUDENT_AFFAIRS]: 'Phòng công tác sinh viên',
@@ -95,6 +99,8 @@ export const USER_SELECTABLE_ROLES = [
   ROLES.DEPUTY_DEPARTMENT_CHAIR,
 
   ROLES.ACADEMIC_ADVISOR,
+
+  ROLES.LECTURER,
 
   ROLES.ADMIN,
 
@@ -159,6 +165,8 @@ export const ROLE_PERMISSIONS = {
   [ROLES.DEPUTY_DEPARTMENT_CHAIR]: STAFF_WORKFLOW,
 
   [ROLES.ACADEMIC_ADVISOR]: STAFF_WORKFLOW,
+
+  [ROLES.LECTURER]: [],
 
   [ROLES.FACULTY_ASSISTANT]: STAFF_WORKFLOW,
 

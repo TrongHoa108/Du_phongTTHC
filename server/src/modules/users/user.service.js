@@ -3,13 +3,21 @@ import * as userRepository from './user.repository.js';
 import { comparePassword, hashPassword } from '../../shared/utils/hashPassword.js';
 import { NotFoundError, ForbiddenError, ValidationError } from '../../shared/errors/AppError.js';
 import { buildPaginationMeta } from '../../shared/utils/pagination.js';
-import { assertCtutEmail } from '../../shared/validators/ctutEmail.js';
+import { assertCtutEmail, assertStandardEmail } from '../../shared/validators/ctutEmail.js';
 import { assertValidPhoneIfProvided } from '../../shared/validators/phoneText.js';
 import { ROLES } from '../../config/roles.js';
 import config from '../../config/index.js';
 import { cloudinary, isCloudinaryConfigured } from '../../config/cloudinary.js';
 
 const googleClient = new OAuth2Client();
+
+const assertEmailByRole = (email, role) => {
+  if (role === ROLES.STUDENT) {
+    assertCtutEmail(email);
+    return;
+  }
+  assertStandardEmail(email);
+};
 
 const formatAccountUser = (user) => {
   const data = typeof user?.toObject === 'function' ? user.toObject() : { ...user };
@@ -64,18 +72,23 @@ export const getMe = async (userId) => {
 };
 
 export const create = async (data) => {
-  assertCtutEmail(data.email);
+  assertEmailByRole(data.email, data.role);
   const phone = assertValidPhoneIfProvided(data.phone);
   const hashedPassword = await hashPassword(data.password);
   return userRepository.create({ ...data, phone, password: hashedPassword });
 };
 
 export const update = async (id, data) => {
+  const existing = await userRepository.findById(id);
+  if (!existing) throw new NotFoundError('User not found');
   if (data.password) {
     data.password = await hashPassword(data.password);
   }
   if (data.phone != null) {
     data.phone = assertValidPhoneIfProvided(data.phone);
+  }
+  if (data.email != null) {
+    assertEmailByRole(data.email, data.role || existing.role);
   }
   const user = await userRepository.update(id, data);
   if (!user) throw new NotFoundError('User not found');
@@ -251,7 +264,7 @@ const verifyGoogleIdentity = async (idToken) => {
   }
 
   const email = payload.email.toLowerCase().trim();
-  assertCtutEmail(email);
+  assertStandardEmail(email);
 
   return {
     sub: payload.sub,
@@ -265,6 +278,7 @@ export const linkGoogleAccount = async (userId, { idToken }) => {
   if (!user) throw new NotFoundError('Không tìm thấy tài khoản');
 
   const googleIdentity = await verifyGoogleIdentity(idToken);
+  assertEmailByRole(googleIdentity.email, user.role);
   if (googleIdentity.email !== user.email) {
     throw new ValidationError('Email Google phải trùng với email tài khoản trong hệ thống');
   }

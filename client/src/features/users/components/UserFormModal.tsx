@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Modal, Form, Input, Select, Switch } from 'antd';
 import { ROLES, USER_ROLE_OPTIONS } from '@/shared/constants/roles';
-import { ctutEmailRule } from '@/shared/utils/ctutEmail';
+import { ctutEmailRule, standardEmailRule } from '@/shared/utils/ctutEmail';
 import { normalizePhoneInput, optionalPhoneRule, PHONE_MAX_LENGTH } from '@/shared/utils/phoneInput';
 import { organizationApi } from '@/features/organization/services/organizationApi';
 import type { BoMon, Khoa, Lop } from '@/features/organization/types/organization.types';
@@ -73,6 +73,11 @@ export function UserFormModal({ open, onCancel, onSave, editingUser, submitting 
   };
 
   const isStudent = selectedRole === ROLES.STUDENT;
+  const emailRules = [
+    { required: true, message: 'Vui lòng nhập Email' },
+    { type: 'email' as const, message: 'Email không đúng định dạng' },
+    isStudent ? ctutEmailRule : standardEmailRule,
+  ];
 
   return (
     <Modal
@@ -114,14 +119,10 @@ export function UserFormModal({ open, onCancel, onSave, editingUser, submitting 
         <Form.Item
           name="email"
           label={<span className="text-slate-600 dark:text-slate-300 font-bold text-xs">Địa chỉ Email</span>}
-          rules={[
-            { required: true, message: 'Vui lòng nhập Email' },
-            { type: 'email', message: 'Email không đúng định dạng' },
-            ctutEmailRule,
-          ]}
+          rules={emailRules}
         >
           <Input 
-            placeholder="vidu@student.ctuet.edu.vn" 
+            placeholder={isStudent ? 'vidu@student.ctuet.edu.vn' : 'vidu@gmail.com'} 
             disabled={!!editingUser}
             className="h-10 rounded-lg dark:bg-slate-800 dark:border-slate-700 dark:text-white"
           />

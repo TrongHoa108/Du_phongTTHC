@@ -5,6 +5,7 @@ import type { PendingTask } from '../types/workflows.types';
 interface PendingTasksTableProps {
   tasks: PendingTask[];
   loading?: boolean;
+  onView: (task: PendingTask) => void;
   onApprove: (id: string) => void;
   onReject: (id: string) => void;
 }
@@ -12,6 +13,7 @@ interface PendingTasksTableProps {
 export function PendingTasksTable({
   tasks,
   loading,
+  onView,
   onApprove,
   onReject,
 }: PendingTasksTableProps) {
@@ -30,6 +32,9 @@ export function PendingTasksTable({
       key: 'actions',
       render: (_: unknown, record: PendingTask) => (
         <Space>
+          <Button size="small" onClick={() => onView(record)} disabled={!record.fileUrl}>
+            Xem đơn
+          </Button>
           <Button type="primary" size="small" onClick={() => onApprove(record.submissionId)}>
             Ký / Duyệt
           </Button>

@@ -1,6 +1,11 @@
 import mongoose from 'mongoose';
 import { ROLE_LIST } from '../../config/roles.js';
-import { isValidCtutEmail, CTUT_EMAIL_MESSAGE } from '../../shared/validators/ctutEmail.js';
+import {
+  isValidCtutEmail,
+  isValidStandardEmail,
+  CTUT_EMAIL_MESSAGE,
+  STANDARD_EMAIL_MESSAGE,
+} from '../../shared/validators/ctutEmail.js';
 import { PHONE_REGEX, PHONE_INVALID_MESSAGE } from '../../shared/validators/phoneText.js';
 
 const userSchema = new mongoose.Schema(
@@ -12,8 +17,15 @@ const userSchema = new mongoose.Schema(
       lowercase: true,
       trim: true,
       validate: {
-        validator: isValidCtutEmail,
-        message: CTUT_EMAIL_MESSAGE,
+        validator(value) {
+          if (this.role === 'student') {
+            return isValidCtutEmail(value);
+          }
+          return isValidStandardEmail(value);
+        },
+        message(props) {
+          return this.role === 'student' ? CTUT_EMAIL_MESSAGE : STANDARD_EMAIL_MESSAGE;
+        },
       },
     },
     password: { type: String, required: true, select: false },

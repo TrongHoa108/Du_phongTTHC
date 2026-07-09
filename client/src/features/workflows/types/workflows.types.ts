@@ -47,6 +47,8 @@ export interface PendingTask {
   submissionCode: string;
   formName: string;
   submittedBy: string;
+  fileUrl?: string;
+  fileMimeType?: string;
   currentStep: string;
   currentStepRole?: string;
   submittedAt: string;

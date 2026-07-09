@@ -1,4 +1,4 @@
-// [SHARED-BE] API d˘ng chung admin portal + student FE (hotrothutuchanhchinh-fe)
+// [SHARED-BE] API dùng chung admin portal + student FE (hotrothutuchanhchinh-fe)
 import fs from 'fs';
 import path from 'path';
 import axios from 'axios';
@@ -15,6 +15,13 @@ import * as workflowService from '../workflows/workflow.service.js';
 import { cloudinary, isCloudinaryConfigured } from '../../config/cloudinary.js';
 
 const execFileAsync = promisify(execFile);
+
+const SOFFICE_CANDIDATES = [
+  process.env.SOFFICE_PATH,
+  'soffice',
+  'C:\\Program Files\\LibreOffice\\program\\soffice.exe',
+  'C:\\Program Files (x86)\\LibreOffice\\program\\soffice.exe',
+].filter(Boolean);
 
 const ALLOWED_MIME = new Set([
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
@@ -43,16 +50,23 @@ const resolveSubmitterUserId = async (req, fields = {}) => {
 
   const studentId = fields.MSSV || fields.mssv || fields.studentId;
   if (studentId) {
+    const normalizedStudentId = String(studentId).trim();
     const user = await User.findOne({
-      studentId: String(studentId).trim(),
+      $or: [
+        { studentId: normalizedStudentId },
+        { email: normalizedStudentId.toLowerCase() },
+      ],
       role: 'student',
     });
     if (user) return user._id;
   }
 
-  const email = fields.email || fields.EMAIL;
+  const email = fields.submitterEmail || fields.email || fields.EMAIL;
   if (email) {
-    const user = await User.findOne({ email: String(email).trim().toLowerCase() });
+    const user = await User.findOne({
+      email: String(email).trim().toLowerCase(),
+      role: 'student',
+    });
     if (user) return user._id;
   }
 
@@ -73,10 +87,15 @@ const getSafeDownloadName = async (fileUrl) => {
 };
 
 const setDownloadHeaders = (res, contentType, fileName, disposition = 'attachment') => {
+  const asciiFileName = String(fileName || 'tai-lieu')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^\x20-\x7E]/g, '_')
+    .replace(/"/g, '');
   res.setHeader('Content-Type', contentType);
   res.setHeader(
     'Content-Disposition',
-    `${disposition}; filename="${fileName}"; filename*=UTF-8''${encodeURIComponent(fileName)}`,
+    `${disposition}; filename="${asciiFileName}"; filename*=UTF-8''${encodeURIComponent(fileName)}`,
   );
 };
 
@@ -107,10 +126,16 @@ const buildDocxtemplater = (buffer) => {
   });
 };
 
+const getSofficeCommand = () =>
+  SOFFICE_CANDIDATES.find((candidate) => candidate === 'soffice' || fs.existsSync(candidate)) ||
+  'soffice';
+
 class ConvertFileAndSubmitController {
-  /** [STUDENT-FE] Preview ??n ?„ ?i?n placeholder trÍn web */
+  /** [STUDENT-FE] Preview ??n ?ù ?i?n placeholder trùn web */
   previewFile = async (req, res) => {
     let tempFilePath = null;
+    let docxPath = null;
+    let pdfPath = null;
     try {
       const templateUrl = resolveTemplateUrl(req.body);
       const { url: _url, templateFile: _templateFile, loaiDonId: _loaiDonId, ...fields } = req.body;
@@ -129,17 +154,50 @@ class ConvertFileAndSubmitController {
 
       doc.render(fields);
 
-      const buffer = doc.getZip().generate({ type: 'nodebuffer', compression: 'DEFLATE' });
-      await cleanupTempFile(tempFilePath);
+      const docxBuffer = doc.getZip().generate({ type: 'nodebuffer', compression: 'DEFLATE' });
+      const tempDir = path.join(process.cwd(), 'temp');
+      await fs.promises.mkdir(tempDir, { recursive: true });
 
-      res.setHeader(
-        'Content-Type',
-        'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-      );
-      res.setHeader('Content-Disposition', 'inline; filename="output.docx"');
-      return res.send(buffer);
+      const id = Date.now();
+      docxPath = path.join(tempDir, `preview-${id}.docx`);
+      pdfPath = path.join(tempDir, `preview-${id}.pdf`);
+      await fs.promises.writeFile(docxPath, docxBuffer);
+
+      try {
+        await execFileAsync(getSofficeCommand(), [
+          '--headless',
+          '--convert-to',
+          'pdf',
+          '--outdir',
+          tempDir,
+          docxPath,
+        ]);
+      } catch {
+        const pdfBuffer = await new Promise((resolve, reject) => {
+          libre.convert(docxBuffer, '.pdf', undefined, (error, done) => {
+            if (error) return reject(error);
+            return resolve(done);
+          });
+        });
+        await fs.promises.writeFile(pdfPath, pdfBuffer);
+      }
+
+      const finalPdfBuffer = await fs.promises.readFile(pdfPath);
+      await Promise.allSettled([
+        cleanupTempFile(tempFilePath),
+        cleanupTempFile(docxPath),
+        cleanupTempFile(pdfPath),
+      ]);
+
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', 'inline; filename="preview.pdf"');
+      return res.send(finalPdfBuffer);
     } catch (err) {
-      await cleanupTempFile(tempFilePath);
+      await Promise.allSettled([
+        cleanupTempFile(tempFilePath),
+        cleanupTempFile(docxPath),
+        cleanupTempFile(pdfPath),
+      ]);
       if (!res.headersSent) {
         return res.status(500).json({ success: false, message: err.message });
       }
@@ -147,7 +205,7 @@ class ConvertFileAndSubmitController {
     }
   };
 
-  /** [STUDENT-FE] Sinh PDF, l?u h? s? v‡ kh?i ch?y quy trÏnh theo m?u ??n */
+  /** [STUDENT-FE] Sinh PDF, l?u h? s? vù kh?i ch?y quy trùnh theo m?u ??n */
   generateFile = async (req, res) => {
     let tempImage = null;
     try {
@@ -180,8 +238,13 @@ class ConvertFileAndSubmitController {
       const pdfPath = path.join(tempDir, `${id}.pdf`);
       await fs.promises.writeFile(docxPath, docxBuffer);
 
+      let finalFilePath = docxPath;
+      let finalMimeType =
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+      let finalExtension = '.docx';
+
       try {
-        await execFileAsync('soffice', [
+        await execFileAsync(getSofficeCommand(), [
           '--headless',
           '--convert-to',
           'pdf',
@@ -190,36 +253,47 @@ class ConvertFileAndSubmitController {
           docxPath,
         ]);
       } catch {
-        const pdfBuffer = await new Promise((resolve, reject) => {
-          libre.convert(docxBuffer, '.pdf', undefined, (error, done) => {
-            if (error) return reject(error);
-            return resolve(done);
+        try {
+          const pdfBuffer = await new Promise((resolve, reject) => {
+            libre.convert(docxBuffer, '.pdf', undefined, (error, done) => {
+              if (error) return reject(error);
+              return resolve(done);
+            });
           });
-        });
-        await fs.promises.writeFile(pdfPath, pdfBuffer);
+          await fs.promises.writeFile(pdfPath, pdfBuffer);
+        } catch {
+          // Local dev may not have LibreOffice/soffice installed.
+          // In that case we keep the generated DOCX so the submit/workflow flow still works.
+        }
       }
 
-      let duongDanFile = pdfPath;
+      if (fs.existsSync(pdfPath)) {
+        finalFilePath = pdfPath;
+        finalMimeType = 'application/pdf';
+        finalExtension = '.pdf';
+      }
+
+      let duongDanFile = finalFilePath;
       if (isCloudinaryConfigured()) {
-        const uploadResult = await cloudinary.uploader.upload(pdfPath, {
+        const uploadResult = await cloudinary.uploader.upload(finalFilePath, {
           resource_type: 'raw',
           folder: 'generated-files',
           public_id: `generated-${id}`,
-          format: 'pdf',
+          format: finalExtension.replace('.', ''),
         });
         duongDanFile = uploadResult.secure_url;
       }
 
       const newFile = await GeneratedFile.create({
-        tenDon: loaiDon?.tenDon || fields.tenDon || '??n yÍu c?u',
-        tenNguoiGui: fields.HO_TEN || req.user?.fullName || 'Ng??i n?p',
+        tenDon: loaiDon?.tenDon || fields.tenDon || '\u0110\u01a1n y\u00eau c\u1ea7u',
+        tenNguoiGui: fields.HO_TEN || req.user?.fullName || 'Ng\u01b0\u1eddi n\u1ed9p',
         duongDanFile,
         trangThai: 'cho_duyet',
         submittedBy: submitterId || undefined,
         loaiDonId: loaiDon?._id,
         sourceType: 'generated',
-        originalFileName: `${loaiDon?.tenDon || 'don'}.pdf`,
-        fileMimeType: 'application/pdf',
+        originalFileName: `${loaiDon?.tenDon || 'don'}${finalExtension}`,
+        fileMimeType: finalMimeType,
       });
 
       if (submitterId) {
@@ -234,7 +308,7 @@ class ConvertFileAndSubmitController {
 
       return res.status(200).json({
         success: true,
-        message: 'T?o v‡ l?u file th‡nh cÙng',
+        message: 'T\u1ea1o v\u00e0 l\u01b0u file th\u00e0nh c\u00f4ng',
         data: newFile,
       });
     } catch (err) {
@@ -246,7 +320,7 @@ class ConvertFileAndSubmitController {
     }
   };
 
-  /** [STUDENT-FE] N?p file Word/PDF ?„ ?i?n offline */
+  /** [STUDENT-FE] N?p file Word/PDF ?ù ?i?n offline */
   submitFilled = async (req, res, next) => {
     const tempPath = req.file?.path;
     try {
@@ -256,7 +330,7 @@ class ConvertFileAndSubmitController {
         return res.status(400).json({ success: false, message: 'Thi?u loaiDonId' });
       }
       if (!req.file) {
-        return res.status(400).json({ success: false, message: 'Vui lÚng ch?n file ?„ ?i?n' });
+        return res.status(400).json({ success: false, message: 'Vui lùng ch?n file ?ù ?i?n' });
       }
       if (req.file.mimetype && !ALLOWED_MIME.has(req.file.mimetype)) {
         await cleanupTempFile(tempPath);
@@ -269,7 +343,7 @@ class ConvertFileAndSubmitController {
       const loaiDon = await LoaiDon.findById(loaiDonId);
       if (!loaiDon) {
         await cleanupTempFile(tempPath);
-        return res.status(404).json({ success: false, message: 'KhÙng tÏm th?y m?u bi?u m?u' });
+        return res.status(404).json({ success: false, message: 'Khùng tùm th?y m?u bi?u m?u' });
       }
 
       const buffer = await fs.promises.readFile(tempPath);
@@ -284,7 +358,7 @@ class ConvertFileAndSubmitController {
       const sender =
         (typeof tenNguoiGui === 'string' && tenNguoiGui.trim()) ||
         req.user?.fullName ||
-        'Ng??i n?p';
+        'Ng\u01b0\u1eddi n\u1ed9p';
 
       const file = await GeneratedFile.create({
         tenDon: loaiDon.tenDon,
@@ -306,7 +380,7 @@ class ConvertFileAndSubmitController {
 
       return res.status(201).json({
         success: true,
-        message: 'N?p ??n th‡nh cÙng',
+        message: 'N?p ??n thùnh cùng',
         data: file,
       });
     } catch (error) {
@@ -380,7 +454,7 @@ class ConvertFileAndSubmitController {
       }
 
       if (!fs.existsSync(fetchUrl)) {
-        return res.status(404).json({ success: false, message: 'KhÙng tÏm th?y file' });
+        return res.status(404).json({ success: false, message: 'Khùng tùm th?y file' });
       }
 
       const lower = fetchUrl.toLowerCase();

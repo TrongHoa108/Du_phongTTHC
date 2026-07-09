@@ -1,7 +1,7 @@
 import mongoose from 'mongoose';
 import {
-  CTUT_EMAIL_REGEX,
-  CTUT_EMAIL_MESSAGE,
+  STANDARD_EMAIL_REGEX,
+  STANDARD_EMAIL_MESSAGE,
 } from '../../../shared/validators/ctutEmail.js';
 import { PHONE_REGEX, PHONE_INVALID_MESSAGE } from '../../../shared/validators/phoneText.js';
 import {
@@ -40,8 +40,8 @@ const giangVienSchema = new mongoose.Schema(
       lowercase: true,
       trim: true,
       validate: {
-        validator: (value) => CTUT_EMAIL_REGEX.test(value),
-        message: CTUT_EMAIL_MESSAGE,
+        validator: (value) => STANDARD_EMAIL_REGEX.test(value),
+        message: STANDARD_EMAIL_MESSAGE,
       },
     },
     phone: {

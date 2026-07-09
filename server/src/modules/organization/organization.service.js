@@ -16,9 +16,10 @@ import {
   normalizeOrgCode,
 } from '../../shared/validators/organizationText.js';
 import { assertValidKhoaCode, assertValidKhoaName } from '../../shared/validators/khoaText.js';
-import { assertCtutEmail } from '../../shared/validators/ctutEmail.js';
+import { assertCtutEmail, assertStandardEmail } from '../../shared/validators/ctutEmail.js';
 import { assertValidPhoneIfProvided } from '../../shared/validators/phoneText.js';
 import { assertUniqueOrgEmail } from './orgEmail.js';
+import { syncUserFromGiangVien, syncUserFromSinhVien } from './orgUserSync.service.js';
 import { buildPaginationMeta } from '../../shared/utils/pagination.js';
 import { buildAccentInsensitiveOrFilter } from '../../shared/utils/vietnameseSearch.js';
 import {
@@ -442,7 +443,7 @@ export const createSinhVien = async (data) => {
   const phone = assertValidPhoneIfProvided(data.phone);
   const sdtCha = assertValidPhoneIfProvided(data.sdtCha);
   const sdtMe = assertValidPhoneIfProvided(data.sdtMe);
-  return SinhVien.create({
+  const doc = await SinhVien.create({
     ...data,
     maSV,
     fullName,
@@ -453,9 +454,14 @@ export const createSinhVien = async (data) => {
     khoaId: data.khoaId || lop.khoaId,
     boMonId: data.boMonId || lop.boMonId,
   });
+  await syncUserFromSinhVien(doc);
+  return doc;
 };
 
 export const updateSinhVien = async (id, data) => {
+  const current = await SinhVien.findById(id).select('userId');
+  if (!current) throw new NotFoundError('Không tìm thấy sinh viên');
+
   const payload = { ...data };
   if (payload.fullName != null) {
     assertNonBlankText(payload.fullName, 'Họ tên');
@@ -467,7 +473,10 @@ export const updateSinhVien = async (id, data) => {
     assertNonBlankText(payload.email, 'Email');
     payload.email = String(payload.email).trim().toLowerCase();
     assertCtutEmail(payload.email);
-    await assertUniqueOrgEmail(payload.email, { excludeSinhVienId: id });
+    await assertUniqueOrgEmail(payload.email, {
+      excludeSinhVienId: id,
+      excludeUserId: current.userId,
+    });
   }
   if (payload.phone != null) {
     payload.phone = assertValidPhoneIfProvided(payload.phone);
@@ -483,6 +492,7 @@ export const updateSinhVien = async (id, data) => {
     .populate('boMonId', 'code name')
     .populate('lopId', 'code name');
   if (!doc) throw new NotFoundError('Không tìm thấy sinh viên');
+  await syncUserFromSinhVien(doc);
   return doc;
 };
 
@@ -566,11 +576,12 @@ export const importSinhViens = async (buffer, defaults = {}) => {
         payload.lopHoc = lop.name;
       }
 
-      await SinhVien.findOneAndUpdate(
+      const sv = await SinhVien.findOneAndUpdate(
         { maSV },
         payload,
         { upsert: true, new: true },
       );
+      await syncUserFromSinhVien(sv);
       results.success++;
     } catch (err) {
       results.errors.push({ row: headerRow + i + 1, message: err.message });
@@ -614,10 +625,10 @@ export const createGiangVien = async (data) => {
 
   const email = data.email != null ? String(data.email).trim().toLowerCase() : '';
   assertNonBlankText(data.email, 'Email');
-  assertCtutEmail(email);
+  assertStandardEmail(email);
   await assertUniqueOrgEmail(email);
   const phone = assertValidPhoneIfProvided(data.phone);
-  return GiangVien.create({
+  const doc = await GiangVien.create({
     ...data,
     maGV,
     fullName,
@@ -625,9 +636,14 @@ export const createGiangVien = async (data) => {
     phone,
     khoaId: data.khoaId || boMon.khoaId,
   });
+  await syncUserFromGiangVien(doc);
+  return doc;
 };
 
 export const updateGiangVien = async (id, data) => {
+  const current = await GiangVien.findById(id).select('userId');
+  if (!current) throw new NotFoundError('Không tìm thấy giảng viên');
+
   const payload = { ...data };
   if (payload.fullName != null) {
     assertNonBlankText(payload.fullName, 'Họ tên');
@@ -638,8 +654,11 @@ export const updateGiangVien = async (id, data) => {
   if (payload.email != null) {
     assertNonBlankText(payload.email, 'Email');
     payload.email = String(payload.email).trim().toLowerCase();
-    assertCtutEmail(payload.email);
-    await assertUniqueOrgEmail(payload.email, { excludeGiangVienId: id });
+    assertStandardEmail(payload.email);
+    await assertUniqueOrgEmail(payload.email, {
+      excludeGiangVienId: id,
+      excludeUserId: current.userId,
+    });
   }
   if (payload.phone != null) {
     payload.phone = assertValidPhoneIfProvided(payload.phone);
@@ -648,6 +667,7 @@ export const updateGiangVien = async (id, data) => {
     .populate('khoaId', 'code name')
     .populate('boMonId', 'code name');
   if (!doc) throw new NotFoundError('Không tìm thấy giảng viên');
+  await syncUserFromGiangVien(doc);
   return doc;
 };
 
@@ -734,11 +754,11 @@ export const importGiangViens = async (buffer, defaults = {}) => {
       const fullName = fields.fullName.trim();
       assertMaxLength(fullName, 'Họ tên');
       assertValidOrgName(fullName, 'Họ tên');
-      assertCtutEmail(email);
+      assertStandardEmail(email);
       const existingGv = await GiangVien.findOne({ maGV: fields.maGV });
       await assertUniqueOrgEmail(email, { excludeGiangVienId: existingGv?._id });
       const phone = assertValidPhoneIfProvided(fields.phone);
-      await GiangVien.findOneAndUpdate(
+      const gv = await GiangVien.findOneAndUpdate(
         { maGV: fields.maGV },
         {
           maGV: fields.maGV,
@@ -751,6 +771,7 @@ export const importGiangViens = async (buffer, defaults = {}) => {
         },
         { upsert: true, new: true },
       );
+      await syncUserFromGiangVien(gv);
       results.success++;
     } catch (err) {
       results.errors.push({ row: headerRow + i + 1, message: err.message });

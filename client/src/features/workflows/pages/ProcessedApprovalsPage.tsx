@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Tag, message } from 'antd';
+import { Button, Space, Tag, message } from 'antd';
 import { ResponsiveTable } from '@/shared/components/ui/ResponsiveTable';
 import { PageHeader } from '@/shared/components/ui/PageHeader';
 import { workflowsApi } from '../services/workflowsApi';
@@ -39,6 +39,22 @@ export function ProcessedApprovalsPage() {
     fetchProcessed();
   }, [fetchProcessed]);
 
+  const handleView = async (task: ProcessedTask) => {
+    if (!task.fileUrl) {
+      message.warning('Hồ sơ này chưa có file đính kèm để xem');
+      return;
+    }
+    try {
+      const blob = await workflowsApi.viewSubmissionFile(task.fileUrl);
+      const fileUrl = URL.createObjectURL(blob);
+      window.open(fileUrl, '_blank', 'noopener,noreferrer');
+      setTimeout(() => URL.revokeObjectURL(fileUrl), 60_000);
+    } catch (error: unknown) {
+      const err = error as { response?: { data?: { message?: string } } };
+      message.error(err.response?.data?.message || 'Không thể mở file hồ sơ');
+    }
+  };
+
   const columns = [
     { title: 'Mã hồ sơ', dataIndex: 'submissionCode', key: 'submissionCode' },
     { title: 'Hồ sơ', dataIndex: 'formName', key: 'formName' },
@@ -61,6 +77,17 @@ export function ProcessedApprovalsPage() {
       key: 'instanceStatus',
       render: (status: string) => (
         <Tag color={statusColor[status] || 'default'}>{statusLabel[status] || status}</Tag>
+      ),
+    },
+    {
+      title: 'Thao tác',
+      key: 'actions',
+      render: (_: unknown, record: ProcessedTask) => (
+        <Space>
+          <Button size="small" onClick={() => handleView(record)} disabled={!record.fileUrl}>
+            Xem đơn
+          </Button>
+        </Space>
       ),
     },
   ];

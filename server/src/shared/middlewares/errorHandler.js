@@ -21,6 +21,14 @@ export const errorHandler = (err, _req, res, _next) => {
     if (field === 'email') {
       return errorResponse(res, 'Email đã được sử dụng', 409, 'DUPLICATE_ERROR');
     }
+    if (field === 'googleSub') {
+      return errorResponse(
+        res,
+        'Tài khoản Google này đã được liên kết với tài khoản khác',
+        409,
+        'DUPLICATE_ERROR',
+      );
+    }
     if (field === 'code' || field?.includes('code')) {
       return errorResponse(res, 'Mã đã tồn tại', 409, 'DUPLICATE_ERROR');
     }

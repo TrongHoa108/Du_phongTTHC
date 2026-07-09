@@ -16,7 +16,8 @@ import {
   NotFoundError,
 } from '../../shared/errors/AppError.js';
 import { ROLE_PERMISSIONS } from '../../config/roles.js';
-import { assertCtutEmail } from '../../shared/validators/ctutEmail.js';
+import { assertCtutEmail, assertStandardEmail } from '../../shared/validators/ctutEmail.js';
+import { ROLES } from '../../config/roles.js';
 import { sendPasswordResetEmail } from '../../shared/services/emailService.js';
 
 const isValidEmailFormat = (email) =>
@@ -60,7 +61,7 @@ const assertAuthInputLength = (value, label) => {
   }
 };
 
-const buildAuthResponse = async (user, rememberMe = false) => {
+const buildAuthResponse = async (user, rememberMe = false, extra = {}) => {
   const payload = { id: user._id, email: user.email, role: user.role };
   const accessToken = generateAccessToken(payload);
   const refreshExpiresIn = rememberMe
@@ -76,6 +77,7 @@ const buildAuthResponse = async (user, rememberMe = false) => {
     accessToken,
     refreshToken,
     rememberMe,
+    ...extra,
   };
 };
 
@@ -101,7 +103,7 @@ const verifyGoogleIdentity = async (idToken) => {
   }
 
   const email = payload.email.toLowerCase().trim();
-  assertCtutEmail(email);
+  assertStandardEmail(email);
 
   return {
     sub: payload.sub,
@@ -113,7 +115,7 @@ const verifyGoogleIdentity = async (idToken) => {
 export const login = async ({ email, password, rememberMe = false }) => {
   assertAuthInputLength(email, 'Tài khoản');
   assertAuthInputLength(password, 'Mật khẩu');
-  assertCtutEmail(email);
+  assertStandardEmail(email);
 
   const user = await authRepository.findByEmail(email);
   if (!user) {
@@ -132,24 +134,83 @@ export const login = async ({ email, password, rememberMe = false }) => {
   return buildAuthResponse(user, rememberMe);
 };
 
+const assertGoogleEmailForRole = (email, role) => {
+  if (role === ROLES.STUDENT) {
+    assertCtutEmail(email);
+    return;
+  }
+  assertStandardEmail(email);
+};
+
 export const googleLogin = async ({ idToken, rememberMe = false }) => {
   const googleIdentity = await verifyGoogleIdentity(idToken);
   const user = await authRepository.findByEmailWithGoogle(googleIdentity.email);
+  let linkedGoogleNow = false;
+
+  const logGoogleLoginDebug = (reason, extra = {}) => {
+    console.log('[Auth][GoogleLogin]', {
+      reason,
+      googleEmail: googleIdentity.email,
+      matchedUserEmail: user?.email || null,
+      matchedUserRole: user?.role || null,
+      ...extra,
+    });
+  };
 
   if (!user) {
+    logGoogleLoginDebug('user_not_found');
+    if (googleIdentity.email.endsWith('@student.ctuet.edu.vn')) {
+      throw new UnauthorizedError('Email sinh viên này chưa được đăng ký trong hệ thống');
+    }
     throw new UnauthorizedError('Email Google này chưa được đăng ký trong hệ thống');
   }
   if (!user.isActive) {
+    logGoogleLoginDebug('user_inactive');
     throw new UnauthorizedError('Tài khoản đã bị khóa');
   }
-  if (!user.googleSub || !user.googleLinkedAt) {
-    throw new UnauthorizedError('Tài khoản chưa liên kết Google. Vui lòng đăng nhập bằng mật khẩu và liên kết trong trang tài khoản.');
+
+  assertGoogleEmailForRole(googleIdentity.email, user.role);
+
+  if (googleIdentity.email !== user.email) {
+    logGoogleLoginDebug('email_mismatch');
+    throw new UnauthorizedError('Email Google phải trùng với email tài khoản trong hệ thống');
   }
-  if (user.googleSub !== googleIdentity.sub) {
+
+  const linkedToAnotherUser = await authRepository.findByGoogleSub(googleIdentity.sub);
+  if (
+    linkedToAnotherUser &&
+    linkedToAnotherUser._id.toString() !== user._id.toString()
+  ) {
+    // Liên kết cũ còn sót sau khi đổi email tài khoản nội bộ.
+    if (linkedToAnotherUser.email !== googleIdentity.email) {
+      await authRepository.unlinkGoogleLink(linkedToAnotherUser._id);
+      logGoogleLoginDebug('cleared_stale_google_link', {
+        linkedUserEmail: linkedToAnotherUser.email || null,
+      });
+    } else {
+      logGoogleLoginDebug('google_sub_linked_elsewhere', {
+        linkedUserEmail: linkedToAnotherUser.email || null,
+      });
+      throw new UnauthorizedError('Tài khoản Google này đã được liên kết với tài khoản khác');
+    }
+  }
+
+  // Tự liên kết Google ngay ở bước đăng nhập đầu tiên nếu email trùng tài khoản hệ thống.
+  if (!user.googleSub || !user.googleLinkedAt) {
+    user.googleSub = googleIdentity.sub;
+    user.googleEmail = googleIdentity.email;
+    user.googlePicture = googleIdentity.picture;
+    user.googleLinkedAt = new Date();
+    await user.save();
+    logGoogleLoginDebug('linked_now');
+    linkedGoogleNow = true;
+  } else if (user.googleSub !== googleIdentity.sub) {
+    logGoogleLoginDebug('google_sub_mismatch_existing_link');
     throw new UnauthorizedError('Tài khoản Google không khớp với tài khoản đã liên kết');
   }
 
-  return buildAuthResponse(user, rememberMe);
+  logGoogleLoginDebug('login_success', { linkedGoogleNow });
+  return buildAuthResponse(user, rememberMe, { linkedGoogleNow });
 };
 
 export const refreshToken = async (token) => {

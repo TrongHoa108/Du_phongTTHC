@@ -4,7 +4,7 @@ import { ResponsiveTable } from '@/shared/components/ui/ResponsiveTable';
 import { PlusOutlined, EditOutlined, DeleteOutlined, SearchOutlined, SafetyCertificateOutlined } from '@ant-design/icons';
 import { PageHeader } from '@/shared/components/ui/PageHeader';
 import { getApiErrorMessage } from '@/shared/utils/getApiErrorMessage';
-import { ctutEmailRule } from '@/shared/utils/ctutEmail';
+import { standardEmailRule } from '@/shared/utils/ctutEmail';
 import { normalizePhoneInput, optionalPhoneRule, PHONE_MAX_LENGTH } from '@/shared/utils/phoneInput';
 import { noWhitespaceOnlyRule, stripAllWhitespace } from '@/shared/utils/formInput';
 import { organizationApi } from '../services/organizationApi';
@@ -240,11 +240,11 @@ export function GiangVienPage() {
               { required: true, message: 'Vui lòng nhập Email' },
               noWhitespaceOnlyRule,
               { type: 'email', message: 'Email không đúng định dạng' },
-              ctutEmailRule,
+              standardEmailRule,
               createOrgEmailDuplicateRule(allOrgEmails, modal.editing?.email),
             ]}
           >
-            <Input placeholder="vidu@student.ctuet.edu.vn" onPressEnter={handleGvEnterSave} />
+            <Input placeholder="vidu@gmail.com" onPressEnter={handleGvEnterSave} />
           </Form.Item>
           <Form.Item
             name="phone"

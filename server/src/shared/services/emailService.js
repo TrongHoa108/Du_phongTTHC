@@ -79,3 +79,60 @@ export const sendPasswordResetEmail = async ({ to, resetUrl, fullName }) => {
     );
   }
 };
+
+const buildWorkflowEmailHtml = ({ heading, paragraphs = [], details = [], actionUrl, actionLabel }) => {
+  const detailRows = details
+    .filter((item) => item?.value)
+    .map(
+      (item) =>
+        `<tr><td style="padding:6px 12px 6px 0;color:#64748b;white-space:nowrap;">${item.label}</td><td style="padding:6px 0;font-weight:600;">${item.value}</td></tr>`,
+    )
+    .join('');
+
+  const body = paragraphs.map((text) => `<p style="margin:0 0 12px;line-height:1.6;">${text}</p>`).join('');
+  const actionButton = actionUrl
+    ? `<p style="margin:24px 0 0;"><a href="${actionUrl}" style="display:inline-block;padding:12px 24px;background:#2563eb;color:#fff;text-decoration:none;border-radius:8px;font-weight:bold;">${actionLabel || 'Mở hệ thống'}</a></p>`
+    : '';
+
+  return `
+    <div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;color:#0f172a;">
+      <h2 style="color:#2563eb;margin:0 0 16px;">${heading}</h2>
+      ${body}
+      ${
+        detailRows
+          ? `<table style="margin:16px 0 0;border-collapse:collapse;">${detailRows}</table>`
+          : ''
+      }
+      ${actionButton}
+      <p style="color:#64748b;font-size:12px;margin-top:24px;">CTUT e-Portal — Hệ thống Thủ tục Hành chính Điện tử</p>
+    </div>
+  `;
+};
+
+export const sendWorkflowEmail = async ({ to, subject, heading, paragraphs, details, actionUrl, actionLabel }) => {
+  if (!to) return { sent: false, reason: 'missing_recipient' };
+
+  const from = config.smtp.from || config.smtp.user;
+  const html = buildWorkflowEmailHtml({ heading, paragraphs, details, actionUrl, actionLabel });
+
+  if (!isSmtpConfigured()) {
+    console.warn(`[Email] SMTP chưa cấu hình, bỏ qua gửi workflow email → ${to}`);
+    return { sent: false, reason: 'smtp_not_configured' };
+  }
+
+  const transport = getMailTransporter();
+
+  try {
+    await transport.sendMail({
+      from: `"CTUT e-Portal" <${from}>`,
+      to,
+      subject,
+      html,
+    });
+    console.log(`[Email] Đã gửi thông báo quy trình → ${to}`);
+    return { sent: true };
+  } catch (error) {
+    console.error(`[Email] Gửi thông báo quy trình thất bại (${to}):`, error.message);
+    return { sent: false, reason: error.message };
+  }
+};

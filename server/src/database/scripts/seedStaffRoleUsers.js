@@ -9,49 +9,49 @@ const DEFAULT_PASSWORD = 'Pmtthc@123';
 /** Một tài khoản mỗi vai trò (trừ admin, sinh viên, hiệu trưởng) */
 const STAFF_ROLE_USERS = [
   {
-    email: 'phohieu@student.ctuet.edu.vn',
+    email: 'phohieu.ctut@gmail.com',
     fullName: 'PGS.TS. Lê Văn Phó',
     role: ROLES.VICE_PRINCIPAL,
     department: 'Ban Giám hiệu',
   },
   {
-    email: 'truongphong@student.ctuet.edu.vn',
+    email: 'truongphong.ctut@gmail.com',
     fullName: 'Nguyễn Thị Mai',
     role: ROLES.DEPARTMENT_HEAD,
     department: 'Phòng Đào tạo',
   },
   {
-    email: 'phophong@student.ctuet.edu.vn',
+    email: 'phophong.ctut@gmail.com',
     fullName: 'Trần Văn Đức',
     role: ROLES.DEPUTY_DEPARTMENT_HEAD,
     department: 'Phòng Đào tạo',
   },
   {
-    email: 'truongkhoa@student.ctuet.edu.vn',
+    email: 'mailanh1082002@gmail.com',
     fullName: 'PGS.TS. Nguyễn Văn Hùng',
     role: ROLES.FACULTY_MANAGER,
     faculty: 'Khoa Công nghệ Thông tin',
   },
   {
-    email: 'photruongkhoa@student.ctuet.edu.vn',
+    email: 'photruongkhoa.ctut@gmail.com',
     fullName: 'TS. Phạm Minh Tuấn',
     role: ROLES.DEPUTY_FACULTY_MANAGER,
     faculty: 'Khoa Công nghệ Thông tin',
   },
   {
-    email: 'truongbomon@student.ctuet.edu.vn',
+    email: 'truongbomon.ctut@gmail.com',
     fullName: 'ThS. Lê Thanh Hương',
     role: ROLES.DEPARTMENT_CHAIR,
     department: 'Bộ môn Khoa học Máy tính',
   },
   {
-    email: 'photruongbomon@student.ctuet.edu.vn',
+    email: 'photruongbomon.ctut@gmail.com',
     fullName: 'ThS. Hoàng Văn Nam',
     role: ROLES.DEPUTY_DEPARTMENT_CHAIR,
     department: 'Bộ môn Khoa học Máy tính',
   },
   {
-    email: 'nthoahttt2211016@student.ctuet.edu.vn',
+    email: 'mailanh21082002@gmail.com',
     fullName: 'ThS. Trần Quốc Bình',
     role: ROLES.ACADEMIC_ADVISOR,
     department: 'Bộ môn Khoa học Máy tính',

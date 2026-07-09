@@ -20,6 +20,8 @@ export const ROLES = {
 
   ACADEMIC_ADVISOR: 'academic_advisor',
 
+  LECTURER: 'lecturer',
+
   /** @deprecated — giữ để hiển thị tài khoản cũ */
 
   FACULTY_ASSISTANT: 'faculty_assistant',
@@ -60,6 +62,8 @@ export const ROLE_LABELS: Record<Role, string> = {
 
   academic_advisor: 'Cố vấn học tập',
 
+  lecturer: 'Giảng viên',
+
   faculty_assistant: 'Trưởng bộ môn',
 
   student_affairs: 'Phòng công tác sinh viên',
@@ -95,6 +99,8 @@ export const USER_SELECTABLE_ROLES: Role[] = [
   ROLES.DEPUTY_DEPARTMENT_CHAIR,
 
   ROLES.ACADEMIC_ADVISOR,
+
+  ROLES.LECTURER,
 
   ROLES.ADMIN,
 
