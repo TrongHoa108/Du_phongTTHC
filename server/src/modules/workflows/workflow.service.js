@@ -77,6 +77,7 @@ const assertCanHandle = (workflow, instance, user) => {
 };
 
 export const startWorkflowForGeneratedFile = async (generatedFileId, userId) => {
+  // [SHARED-BE] Khởi chạy quy trình theo mẫu đơn (admin set) khi sinh viên gửi đơn
   const existing = await workflowRepository.findInstanceByGeneratedFile(generatedFileId);
   if (existing) return existing;
 

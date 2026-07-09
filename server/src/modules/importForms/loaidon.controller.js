@@ -273,7 +273,13 @@ class LoaiDonController {
       if (!loaiDon) {
         return res.status(404).json({ success: false, message: 'Không tìm thấy mẫu' });
       }
-      if (tenDon !== undefined) loaiDon.tenDon = tenDon;
+      if (tenDon !== undefined) {
+        const trimmed = String(tenDon).trim();
+        if (!trimmed) {
+          return res.status(400).json({ success: false, message: 'Tên đơn không được để trống' });
+        }
+        loaiDon.tenDon = trimmed;
+      }
       if (description !== undefined) loaiDon.description = description;
 
       if (Array.isArray(chiTiet)) {

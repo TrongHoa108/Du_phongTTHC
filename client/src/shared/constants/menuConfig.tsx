@@ -37,7 +37,7 @@ const portalSubtitle = (role?: string) => {
 
 export const getPortalSubtitle = portalSubtitle;
 
-/** Trả về menu sidebar theo vai trò đăng nhập */
+/** [ADMIN-PORTAL] Sidebar — sinh viên dùng repo hotrothutuchanhchinh-fe, không dùng portal này */
 export function getSidebarMenuItems(role?: Role | string): SidebarMenuItem[] {
   const r = role as Role | undefined;
 
@@ -59,12 +59,7 @@ export function getSidebarMenuItems(role?: Role | string): SidebarMenuItem[] {
   }
 
   if (isStudent(r)) {
-    return [
-      { key: '/dashboard', icon: <DashboardOutlined />, label: 'Tổng quan' },
-      { key: '/forms', icon: <FileTextOutlined />, label: 'Mẫu Word thủ tục' },
-      { key: '/notifications', icon: <BellOutlined />, label: 'Thông báo' },
-      { key: '/account', icon: <IdcardOutlined />, label: 'Tài khoản' },
-    ];
+    return [{ key: '/dashboard', icon: <DashboardOutlined />, label: 'Tổng quan' }];
   }
 
   if (isStaff(r)) {
@@ -83,6 +78,7 @@ export function getSidebarMenuItems(role?: Role | string): SidebarMenuItem[] {
 /** Route chỉ admin */
 export const ADMIN_ONLY_PATHS = [
   '/users',
+  '/forms',
   '/organization/khoa-bo-mon',
   '/organization/lop-sinh-vien',
   '/organization/giang-vien',
@@ -117,8 +113,12 @@ export function canAccessPath(path: string, role?: string): boolean {
     return role === ROLES.ADMIN;
   }
 
-  if (path.startsWith('/forms') && role !== ROLES.ADMIN && role !== ROLES.STUDENT) {
-    return false;
+  if (path.startsWith('/forms')) {
+    return role === ROLES.ADMIN;
+  }
+
+  if (isStudent(role)) {
+    return path === '/dashboard' || path.startsWith('/auth');
   }
 
   return true;

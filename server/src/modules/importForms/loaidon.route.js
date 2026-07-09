@@ -1,3 +1,4 @@
+// [SHARED-BE] Import mẫu Word — admin upload; student FE đọc danh sách/chi tiết
 import { Router } from 'express';
 import multer from 'multer';
 import loaiDonController from './loaidon.controller.js';
@@ -10,18 +11,22 @@ const router = Router();
 const upload = multer({ dest: 'uploads/' });
 const adminOnly = [authenticate, authorize(ROLES.ADMIN)];
 
-router.get('/', authenticate, asyncHandler(loaiDonController.getAll.bind(loaiDonController)));
+router.get('/', asyncHandler(loaiDonController.getAll.bind(loaiDonController)));
+
 router.post(
   '/preview',
   authenticate,
   asyncHandler(loaiDonController.previewFile.bind(loaiDonController)),
 );
+
 router.get(
   '/:id/download',
   authenticate,
   asyncHandler(loaiDonController.downloadTemplate.bind(loaiDonController)),
 );
-router.get('/:id', authenticate, asyncHandler(loaiDonController.getById.bind(loaiDonController)));
+
+router.get('/:id', asyncHandler(loaiDonController.getById.bind(loaiDonController)));
+
 router.post(
   '/',
   ...adminOnly,

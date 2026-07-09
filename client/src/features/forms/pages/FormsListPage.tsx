@@ -1,3 +1,4 @@
+// [ADMIN-PORTAL] Trang quản lý mẫu Word — không dùng cho sinh viên (xem repo hotrothutuchanhchinh-fe)
 import { useState, useEffect } from 'react';
 import {
   Row,
@@ -8,10 +9,10 @@ import {
   Space,
   Card,
   Popconfirm,
-  Alert,
   Tag,
   Modal,
   Spin,
+  Input,
 } from 'antd';
 import { ResponsiveTable } from '@/shared/components/ui/ResponsiveTable';
 import {
@@ -19,8 +20,8 @@ import {
   SendOutlined,
   DeleteOutlined,
   DownloadOutlined,
-  UploadOutlined,
   EyeOutlined,
+  EditOutlined,
 } from '@ant-design/icons';
 import { renderAsync } from 'docx-preview';
 import type { UploadFile } from 'antd';
@@ -29,8 +30,6 @@ import { PageHeader } from '@/shared/components/ui/PageHeader';
 import { EmptyState } from '@/shared/components/ui/EmptyState';
 import { wordTemplatesApi } from '../services/formsApi';
 import type { ImportedForm } from '../types/forms.types';
-import { useAppSelector } from '@/store/hooks';
-import { ROLES } from '@/shared/constants/roles';
 import { workflowsApi } from '@/features/workflows/services/workflowsApi';
 import type { FormWorkflowOption } from '@/features/workflows/types/workflows.types';
 
@@ -40,8 +39,6 @@ const isDocxFile = (file: File) =>
 
 export function FormsListPage() {
   const navigate = useNavigate();
-  const user = useAppSelector((state) => state.auth.user);
-  const isAdmin = user?.role === ROLES.ADMIN;
   const [fileList, setFileList] = useState<UploadFile[]>([]);
   const [uploading, setUploading] = useState(false);
   const [templates, setTemplates] = useState<ImportedForm[]>([]);
@@ -50,6 +47,10 @@ export function FormsListPage() {
   const [previewModalVisible, setPreviewModalVisible] = useState(false);
   const [previewTitle, setPreviewTitle] = useState('');
   const [isPreviewGenerating, setIsPreviewGenerating] = useState(false);
+  const [editModalVisible, setEditModalVisible] = useState(false);
+  const [editingForm, setEditingForm] = useState<ImportedForm | null>(null);
+  const [editTenDon, setEditTenDon] = useState('');
+  const [savingName, setSavingName] = useState(false);
 
   const fetchTemplates = async () => {
     setLoading(true);
@@ -58,11 +59,9 @@ export function FormsListPage() {
       if (response.data.success) {
         setTemplates(response.data.data);
       }
-      if (isAdmin) {
-        const workflowRes = await workflowsApi.listFormConfigs();
-        const wordConfigs = (workflowRes.data.data || []).filter((item) => item.formType === 'word');
-        setWorkflowMap(Object.fromEntries(wordConfigs.map((item) => [item.formId, item])));
-      }
+      const workflowRes = await workflowsApi.listFormConfigs();
+      const wordConfigs = (workflowRes.data.data || []).filter((item) => item.formType === 'word');
+      setWorkflowMap(Object.fromEntries(wordConfigs.map((item) => [item.formId, item])));
     } catch {
       message.error('Không thể tải danh sách biểu mẫu');
     } finally {
@@ -72,7 +71,7 @@ export function FormsListPage() {
 
   useEffect(() => {
     void fetchTemplates();
-  }, [isAdmin]);
+  }, []);
 
   const handleImport = async () => {
     if (fileList.length === 0) {
@@ -117,6 +116,34 @@ export function FormsListPage() {
       await fetchTemplates();
     } catch {
       message.error('Xóa thất bại, vui lòng thử lại!');
+    }
+  };
+
+  const openEditName = (record: ImportedForm) => {
+    setEditingForm(record);
+    setEditTenDon(record.tenDon);
+    setEditModalVisible(true);
+  };
+
+  const handleSaveName = async () => {
+    if (!editingForm) return;
+    const trimmed = editTenDon.trim();
+    if (!trimmed) {
+      message.warning('Tên đơn không được để trống');
+      return;
+    }
+    setSavingName(true);
+    try {
+      await wordTemplatesApi.update(editingForm._id, { tenDon: trimmed });
+      message.success('Đã cập nhật tên đơn');
+      setEditModalVisible(false);
+      setEditingForm(null);
+      await fetchTemplates();
+    } catch (error: unknown) {
+      const err = error as { response?: { data?: { message?: string } } };
+      message.error(err.response?.data?.message || 'Cập nhật thất bại');
+    } finally {
+      setSavingName(false);
     }
   };
 
@@ -217,11 +244,14 @@ export function FormsListPage() {
     {
       title: 'Hành động',
       key: 'action',
-      width: 320,
+      width: 380,
       render: (record: ImportedForm) => (
         <Space wrap>
           <Button type="link" icon={<EyeOutlined />} onClick={() => void handlePreview(record)}>
             Xem
+          </Button>
+          <Button type="link" icon={<EditOutlined />} onClick={() => openEditName(record)}>
+            Sửa tên
           </Button>
           <Button type="link" icon={<DownloadOutlined />} onClick={() => void handleDownload(record)}>
             Tải mẫu
@@ -243,40 +273,6 @@ export function FormsListPage() {
               Xóa
             </Button>
           </Popconfirm>
-        </Space>
-      ),
-    },
-  ];
-
-  const studentColumns = [
-    {
-      title: 'Tên mẫu',
-      dataIndex: 'tenDon',
-      key: 'tenDon',
-      render: (text: string) => <span style={{ fontWeight: 600 }}>{text}</span>,
-    },
-    {
-      title: 'Mô tả',
-      dataIndex: 'description',
-      key: 'description',
-      render: (text: string) => text || '—',
-    },
-    {
-      title: 'Thao tác',
-      key: 'action',
-      width: 280,
-      render: (record: ImportedForm) => (
-        <Space wrap>
-          <Button icon={<DownloadOutlined />} onClick={() => void handleDownload(record)}>
-            Tải mẫu Word
-          </Button>
-          <Button
-            type="primary"
-            icon={<UploadOutlined />}
-            onClick={() => navigate(`/forms/word/${record._id}/submit`)}
-          >
-            Nộp file đã điền
-          </Button>
         </Space>
       ),
     },
@@ -338,35 +334,6 @@ export function FormsListPage() {
     </Modal>
   );
 
-  if (!isAdmin) {
-    return (
-      <div>
-        <PageHeader
-          title="Mẫu Word thủ tục"
-          subtitle="Tải mẫu về, điền bằng Word trên máy/điện thoại, rồi nộp lại file đã điền"
-        />
-        <Alert
-          className="mb-3"
-          type="info"
-          showIcon
-          message="Hướng dẫn"
-          description="Bấm Tải mẫu Word → mở bằng Microsoft Word / WPS / Google Docs → điền đầy đủ → lưu file → Nộp file đã điền (.docx hoặc .pdf)."
-        />
-        {templates.length === 0 && !loading ? (
-          <EmptyState description="Chưa có mẫu Word. Liên hệ admin." />
-        ) : (
-          <ResponsiveTable
-            dataSource={templates}
-            columns={studentColumns}
-            rowKey="_id"
-            loading={loading}
-            pagination={{ pageSize: 10 }}
-          />
-        )}
-      </div>
-    );
-  }
-
   return (
     <div>
       <PageHeader title="Biểu mẫu thủ tục" subtitle="Danh sách biểu mẫu điện tử" />
@@ -426,6 +393,31 @@ export function FormsListPage() {
         </Col>
       </Row>
       {previewModal}
+
+      <Modal
+        title="Sửa tên đơn"
+        open={editModalVisible}
+        onCancel={() => {
+          setEditModalVisible(false);
+          setEditingForm(null);
+        }}
+        onOk={() => void handleSaveName()}
+        okText="Lưu"
+        cancelText="Hủy"
+        confirmLoading={savingName}
+        destroyOnClose
+      >
+        <div className="py-2">
+          <label className="block text-sm font-medium text-slate-600 mb-2">Tên đơn</label>
+          <Input
+            value={editTenDon}
+            onChange={(e) => setEditTenDon(e.target.value)}
+            placeholder="Nhập tên đơn / biểu mẫu"
+            maxLength={200}
+            onPressEnter={() => void handleSaveName()}
+          />
+        </div>
+      </Modal>
     </div>
   );
 }

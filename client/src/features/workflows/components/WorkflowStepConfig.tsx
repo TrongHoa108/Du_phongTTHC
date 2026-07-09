@@ -1,3 +1,4 @@
+// [ADMIN-PORTAL] Cấu hình quy trình theo biểu mẫu
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Alert, Button, Card, Select, Space, message, Input, Tag } from 'antd';
