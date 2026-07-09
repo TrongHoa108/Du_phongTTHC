@@ -47,4 +47,8 @@ export default {
     dir: process.env.LOG_DIR || './logs',
     level: process.env.LOG_LEVEL || 'info',
   },
+  ssl: {
+    keyPath: process.env.SSL_KEY_PATH,
+    certPath: process.env.SSL_CERT_PATH,
+  },
 };

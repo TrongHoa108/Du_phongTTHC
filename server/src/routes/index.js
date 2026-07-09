@@ -7,6 +7,8 @@ import dashboardRoutes from '../modules/dashboard/dashboard.routes.js';
 import reportRoutes from '../modules/reports/report.routes.js';
 import auditLogRoutes from '../modules/auditLogs/auditLog.routes.js';
 import organizationRoutes from '../modules/organization/organization.routes.js';
+import importFormRoutes from '../modules/importForms/loaidon.route.js';
+import convertFileAndSubmitRoutes from '../modules/convertFileAndSubmit/convertFileAndSubmit.route.js';
 
 const router = Router();
 
@@ -22,5 +24,7 @@ router.use('/dashboard', dashboardRoutes);
 router.use('/reports', reportRoutes);
 router.use('/audit-logs', auditLogRoutes);
 router.use('/organization', organizationRoutes);
+router.use('/import-forms', importFormRoutes);
+router.use('/convert-file-and-submit', convertFileAndSubmitRoutes);
 
 export default router;

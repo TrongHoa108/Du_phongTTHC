@@ -30,7 +30,7 @@ export function ResetPasswordPage() {
 
       try {
         const response = await authApi.verifyResetToken(token);
-        setAccountEmail(response.data.data.accountEmail ?? null);
+        setAccountEmail((response.data.data as any).accountEmail ?? null);
         setTokenValid(true);
       } catch (err) {
         setErrorMessage(getErrorMessage(err));

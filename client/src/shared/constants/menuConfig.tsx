@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import {
   DashboardOutlined,
   UserOutlined,
+  FileTextOutlined,
   PartitionOutlined,
   CheckCircleOutlined,
   BellOutlined,
@@ -48,6 +49,7 @@ export function getSidebarMenuItems(role?: Role | string): SidebarMenuItem[] {
       { key: '/organization/lop-sinh-vien', icon: <TeamOutlined />, label: 'Lớp & Sinh viên' },
       { key: '/organization/giang-vien', icon: <ReadOutlined />, label: 'Giảng viên' },
       { key: '/organization/quyen', icon: <SafetyOutlined />, label: 'Quản lý quyền' },
+      { key: '/forms', icon: <FileTextOutlined />, label: 'Mẫu Word gốc' },
       { key: '/workflows/pending', icon: <PartitionOutlined />, label: pendingLabel(r) },
       { key: '/notifications', icon: <BellOutlined />, label: 'Thông báo' },
       { key: '/reports', icon: <AreaChartOutlined />, label: 'Báo cáo & Thống kê' },
@@ -59,6 +61,7 @@ export function getSidebarMenuItems(role?: Role | string): SidebarMenuItem[] {
   if (isStudent(r)) {
     return [
       { key: '/dashboard', icon: <DashboardOutlined />, label: 'Tổng quan' },
+      { key: '/forms', icon: <FileTextOutlined />, label: 'Mẫu Word thủ tục' },
       { key: '/notifications', icon: <BellOutlined />, label: 'Thông báo' },
       { key: '/account', icon: <IdcardOutlined />, label: 'Tài khoản' },
     ];
@@ -112,6 +115,10 @@ export function canAccessPath(path: string, role?: string): boolean {
 
   if (path.startsWith('/reports')) {
     return role === ROLES.ADMIN;
+  }
+
+  if (path.startsWith('/forms') && role !== ROLES.ADMIN && role !== ROLES.STUDENT) {
+    return false;
   }
 
   return true;

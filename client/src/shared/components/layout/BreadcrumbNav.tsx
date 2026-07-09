@@ -8,6 +8,8 @@ const routeLabels: Record<string, string> = {
 
   dashboard: 'Tổng quan',
 
+  forms: 'Biểu mẫu',
+
   workflows: 'Quy trình',
 
   pending: 'Hồ sơ chờ xử lý',

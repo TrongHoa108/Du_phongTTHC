@@ -17,3 +17,4 @@ if (isCloudinaryConfigured()) {
 }
 
 export { cloudinary };
+export default cloudinary;

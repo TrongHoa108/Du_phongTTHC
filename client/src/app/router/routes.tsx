@@ -18,6 +18,8 @@ import { ResetPasswordPage } from '@/features/auth/pages/ResetPasswordPage';
 
 import { DashboardPage } from '@/features/dashboard/pages/DashboardPage';
 
+import { FormsListPage } from '@/features/forms/pages/FormsListPage';
+
 import { PendingApprovalsPage } from '@/features/workflows/pages/PendingApprovalsPage';
 
 import { ProcessedApprovalsPage } from '@/features/workflows/pages/ProcessedApprovalsPage';
@@ -63,6 +65,7 @@ export const router = createBrowserRouter([
     children: [
       { index: true, element: <Navigate to="/dashboard" replace /> },
       { path: 'dashboard', element: guarded('/dashboard', <DashboardPage />) },
+      { path: 'forms', element: guarded('/forms', <FormsListPage />) },
       {
         path: 'workflows/pending',
         element: guarded('/workflows/pending', <PendingApprovalsPage />),
