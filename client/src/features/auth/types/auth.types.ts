@@ -11,6 +11,7 @@ export interface User {
   department?: string;
   faculty?: string;
   avatar?: string;
+  signatureImageUrl?: string;
   dateOfBirth?: string | null;
   gender?: 'male' | 'female' | 'other' | null;
   address?: string;

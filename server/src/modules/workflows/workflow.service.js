@@ -122,6 +122,9 @@ const mapInstanceToTask = (instance, workflow) => {
       fileMimeType: file.fileMimeType,
       currentStep: currentStep?.stepName || `Bước ${instance.currentStepOrder}`,
       currentStepRole: currentStep?.role,
+      // Giữ field cũ để tương thích FE; hình thức thực tế do cán bộ chọn khi xử lý
+      currentStepAction: 'approve',
+      requiresSignature: false,
       submittedAt: file.createdAt,
     };
   }
@@ -151,6 +154,8 @@ export const getPendingTasks = async (user) => {
 
 const ACTION_LABELS = {
   approved: 'Đã duyệt',
+  signed: 'Đã ký số',
+  hand_signed: 'Đã ký tay',
   rejected: 'Đã từ chối',
   returned: 'Đã trả về',
 };
@@ -198,21 +203,59 @@ const resolveInstance = async (fileOrSubmissionId) => {
   return instance;
 };
 
-export const approve = async (fileOrSubmissionId, user, { comment }) => {
+export const approve = async (
+  fileOrSubmissionId,
+  user,
+  { comment, signature, action: requestedAction } = {},
+) => {
   const instance = await resolveInstance(fileOrSubmissionId);
   const workflow = instance.workflowId || (await workflowRepository.findWorkflowById(instance.workflowId));
   if (!workflow) throw new NotFoundError('Workflow not found');
 
   const currentStep = assertCanHandle(workflow, instance, user);
 
+  // Hình thức xử lý do tài khoản nội bộ chọn (approve | sign | handwritten)
+  const processAction =
+    requestedAction === 'handwritten' ||
+    requestedAction === 'sign' ||
+    signature?.provider
+      ? requestedAction === 'handwritten' || signature?.provider === 'handwritten'
+        ? 'handwritten'
+        : 'sign'
+      : 'approve';
+
+  let signatureResult = null;
+  const requiresSignature = processAction === 'sign' || processAction === 'handwritten';
+
+  if (requiresSignature) {
+    if (!signature?.provider) {
+      throw new ValidationError(
+        processAction === 'handwritten'
+          ? 'Bạn đã chọn ký tay. Vui lòng vẽ chữ ký hoặc dùng ảnh chữ ký đã lưu.'
+          : 'Bạn đã chọn ký số. Vui lòng chọn SmartCA hoặc USB Token và xác thực trước khi duyệt.',
+      );
+    }
+    const { signSubmission } = await import('../signatures/signature.service.js');
+    signatureResult = await signSubmission(fileOrSubmissionId, user, {
+      ...signature,
+      comment,
+    });
+  }
+
   instance.steps.push({
     stepOrder: instance.currentStepOrder,
     stepName: currentStep.stepName,
     assignedRole: currentStep.role,
     handledBy: user.id,
-    action: 'approved',
+    action:
+      processAction === 'handwritten'
+        ? 'hand_signed'
+        : processAction === 'sign'
+          ? 'signed'
+          : 'approved',
     comment,
     handledAt: new Date(),
+    signatureId: signatureResult?.signature?._id || null,
   });
 
   const nextStep = getNextStep(workflow, instance, 'approve');
@@ -259,7 +302,7 @@ export const approve = async (fileOrSubmissionId, user, { comment }) => {
     });
   }
 
-  return instance;
+  return { instance, signature: signatureResult };
 };
 
 export const reject = async (fileOrSubmissionId, user, { comment }) => {

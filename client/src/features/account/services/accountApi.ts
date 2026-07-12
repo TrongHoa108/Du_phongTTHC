@@ -38,4 +38,14 @@ export const accountApi = {
     return axiosInstance.post<ApiResponse<User>>(`${API_ENDPOINTS.USERS.ME}/avatar`, formData);
   },
   deleteAvatar: () => axiosInstance.delete<ApiResponse<User>>(`${API_ENDPOINTS.USERS.ME}/avatar`),
+  uploadSignatureImage: (file: File) => {
+    const formData = new FormData();
+    formData.append('signature', file);
+    return axiosInstance.post<ApiResponse<User>>(
+      `${API_ENDPOINTS.USERS.ME}/signature-image`,
+      formData,
+    );
+  },
+  deleteSignatureImage: () =>
+    axiosInstance.delete<ApiResponse<User>>(`${API_ENDPOINTS.USERS.ME}/signature-image`),
 };

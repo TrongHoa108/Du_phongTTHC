@@ -1,7 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import { GoogleLogin, type CredentialResponse } from '@react-oauth/google';
 import { Alert, Avatar, Button, Card, Col, DatePicker, Descriptions, Divider, Form, Image, Input, Popconfirm, Row, Select, Space, Upload, message } from 'antd';
-import { CameraOutlined, DeleteOutlined, EyeOutlined, GoogleOutlined, UserOutlined } from '@ant-design/icons';
+import {
+  CameraOutlined,
+  DeleteOutlined,
+  EyeOutlined,
+  GoogleOutlined,
+  SafetyCertificateOutlined,
+  UserOutlined,
+} from '@ant-design/icons';
 import ImgCrop from 'antd-img-crop';
 import dayjs, { type Dayjs } from 'dayjs';
 import { PageHeader } from '@/shared/components/ui/PageHeader';
@@ -20,7 +27,9 @@ export function AccountSettingsPage() {
   const [savingProfile, setSavingProfile] = useState(false);
   const [changingPassword, setChangingPassword] = useState(false);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const [uploadingSignature, setUploadingSignature] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [signaturePreviewOpen, setSignaturePreviewOpen] = useState(false);
   const [linkingGoogle, setLinkingGoogle] = useState(false);
   const googleLoginEnabled = Boolean(import.meta.env.VITE_GOOGLE_CLIENT_ID);
 
@@ -105,6 +114,33 @@ export function AccountSettingsPage() {
       message.error(getErrorMessage(error));
     } finally {
       setUploadingAvatar(false);
+    }
+  };
+
+  const handleUploadSignature = async (file: File) => {
+    try {
+      setUploadingSignature(true);
+      const response = await accountApi.uploadSignatureImage(file);
+      dispatch(setUser(response.data.data));
+      message.success('Đã cập nhật ảnh chữ ký');
+    } catch (error) {
+      message.error(getErrorMessage(error));
+    } finally {
+      setUploadingSignature(false);
+    }
+    return false;
+  };
+
+  const handleDeleteSignature = async () => {
+    try {
+      setUploadingSignature(true);
+      const response = await accountApi.deleteSignatureImage();
+      dispatch(setUser(response.data.data));
+      message.success('Đã xóa ảnh chữ ký');
+    } catch (error) {
+      message.error(getErrorMessage(error));
+    } finally {
+      setUploadingSignature(false);
     }
   };
 
@@ -414,12 +450,99 @@ export function AccountSettingsPage() {
         </div>
 
         <Divider />
-        <Alert
-          type="info"
-          showIcon
-          message="Tạm thời chữ ký số vẫn ở chế độ xem thông tin"
-          description="Bước tiếp theo có thể bổ sung upload ảnh chữ ký, xem trước và áp dụng vào tài liệu khi ký duyệt."
-        />
+
+        <div>
+          <div className="flex items-center gap-2 mb-2">
+            <SafetyCertificateOutlined className="text-lg text-blue-600" />
+            <span className="font-medium">Ảnh chữ ký dùng khi ký duyệt PDF</span>
+          </div>
+          <p className="text-slate-500 text-sm mb-3">
+            Ảnh này sẽ được dán lên PDF khi bạn ký số (SmartCA / USB Token) ở bước duyệt yêu cầu chữ ký.
+            Nên dùng ảnh chữ ký tay nền trong suốt (PNG) hoặc nền trắng.
+          </p>
+
+          <div className="flex flex-col sm:flex-row gap-4 items-start mb-3">
+            <div className="w-48 h-24 border border-dashed border-slate-300 rounded-lg flex items-center justify-center bg-slate-50 overflow-hidden">
+              {user?.signatureImageUrl ? (
+                <img
+                  src={user.signatureImageUrl}
+                  alt="Ảnh chữ ký"
+                  className="max-w-full max-h-full object-contain"
+                />
+              ) : (
+                <span className="text-xs text-slate-400">Chưa có ảnh chữ ký</span>
+              )}
+            </div>
+
+            <Space wrap>
+              <Upload
+                accept="image/png,image/jpeg,image/webp"
+                showUploadList={false}
+                beforeUpload={(file) => {
+                  if (file.size > 3 * 1024 * 1024) {
+                    message.error('Ảnh chữ ký tối đa 3MB');
+                    return Upload.LIST_IGNORE;
+                  }
+                  void handleUploadSignature(file);
+                  return false;
+                }}
+              >
+                <Button icon={<CameraOutlined />} loading={uploadingSignature}>
+                  {user?.signatureImageUrl ? 'Đổi ảnh chữ ký' : 'Tải ảnh chữ ký'}
+                </Button>
+              </Upload>
+
+              <Button
+                icon={<EyeOutlined />}
+                onClick={() => setSignaturePreviewOpen(true)}
+                disabled={!user?.signatureImageUrl}
+              >
+                Xem trước
+              </Button>
+
+              <Popconfirm
+                title="Xóa ảnh chữ ký?"
+                description="Bạn sẽ không ký duyệt được các bước yêu cầu chữ ký số cho đến khi tải lại ảnh."
+                onConfirm={handleDeleteSignature}
+                okText="Xóa"
+                cancelText="Hủy"
+                disabled={!user?.signatureImageUrl}
+              >
+                <Button
+                  danger
+                  icon={<DeleteOutlined />}
+                  disabled={!user?.signatureImageUrl}
+                  loading={uploadingSignature}
+                >
+                  Xóa
+                </Button>
+              </Popconfirm>
+            </Space>
+          </div>
+
+          {user?.signatureImageUrl && (
+            <Image
+              src={user.signatureImageUrl}
+              alt="Ảnh chữ ký"
+              preview={{
+                visible: signaturePreviewOpen,
+                onVisibleChange: setSignaturePreviewOpen,
+              }}
+              className="hidden"
+            />
+          )}
+
+          <Alert
+            type={user?.signatureImageUrl ? 'success' : 'warning'}
+            showIcon
+            message={
+              user?.signatureImageUrl
+                ? 'Đã sẵn sàng ký số khi duyệt hồ sơ'
+                : 'Cần tải ảnh chữ ký trước khi ký duyệt bước yêu cầu chữ ký số'
+            }
+            description="Luồng ký: chọn SmartCA hoặc USB Token → xác thực → hệ thống dán ảnh chữ ký lên PDF và lưu metadata chứng thư."
+          />
+        </div>
       </Card>
     </div>
   );

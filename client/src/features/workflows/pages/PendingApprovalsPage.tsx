@@ -2,9 +2,10 @@ import { useCallback, useEffect, useState } from 'react';
 import { message, Modal, Input } from 'antd';
 import { PageHeader } from '@/shared/components/ui/PageHeader';
 import { PendingTasksTable } from '../components/PendingTasksTable';
+import { SignApproveModal, type SignApprovePayload } from '../components/SignApproveModal';
 import { WorkflowStepConfig } from '../components/WorkflowStepConfig';
 import { workflowsApi } from '../services/workflowsApi';
-import type { PendingTask } from '../types/workflows.types';
+import type { PendingTask, StaffProcessMode } from '../types/workflows.types';
 import { useAppSelector } from '@/store/hooks';
 import { ROLES } from '@/shared/constants/roles';
 import { isStaff } from '@/shared/constants/roleGroups';
@@ -17,11 +18,15 @@ export function PendingApprovalsPage() {
   const pageTitle = isAdmin ? 'Quản lý quy trình' : 'Hồ sơ chờ ký';
 
   const pageSubtitle = isAdmin
-    ? 'Cấu hình thứ tự duyệt và xử lý hồ sơ chờ ký'
-    : 'Các đơn đang ở bước vai trò của bạn trong quy trình — bạn có quyền ký/duyệt';
+    ? 'Cấu hình thứ tự duyệt; tài khoản nội bộ tự chọn Duyệt / Ký số / Ký tay khi xử lý'
+    : 'Các đơn đang ở bước vai trò của bạn — chọn Duyệt, Ký số hoặc Ký tay khi xử lý';
 
   const [tasks, setTasks] = useState<PendingTask[]>([]);
   const [loading, setLoading] = useState(false);
+  const [approving, setApproving] = useState(false);
+  const [signModalOpen, setSignModalOpen] = useState(false);
+  const [selectedTask, setSelectedTask] = useState<PendingTask | null>(null);
+  const [processMode, setProcessMode] = useState<StaffProcessMode>('approve');
 
   const fetchPending = useCallback(async () => {
     setLoading(true);
@@ -58,16 +63,43 @@ export function PendingApprovalsPage() {
       });
     });
 
-  const handleApprove = async (fileId: string) => {
-    const comment = await promptComment('Xác nhận duyệt hồ sơ');
-    if (comment === null) return;
+  const handleProcessClick = (fileId: string, mode: StaffProcessMode) => {
+    const task = tasks.find((item) => item.submissionId === fileId) || null;
+    setSelectedTask(task);
+    setProcessMode(mode);
+    setSignModalOpen(true);
+  };
+
+  const handleConfirmApprove = async (payload: SignApprovePayload) => {
+    if (!selectedTask) return;
     try {
-      await workflowsApi.approve(fileId, { comment: comment || undefined });
-      message.success('Đã duyệt hồ sơ — chuyển sang bước tiếp theo');
+      setApproving(true);
+      await workflowsApi.approve(selectedTask.submissionId, {
+        action: payload.action,
+        comment: payload.comment,
+        signature: payload.signature,
+      });
+      message.success(
+        payload.action === 'handwritten'
+          ? 'Đã ký tay và duyệt hồ sơ — PDF đã được dán chữ ký'
+          : payload.action === 'sign'
+            ? 'Đã ký số và duyệt hồ sơ — PDF đã được dán chữ ký'
+            : 'Đã duyệt hồ sơ — chuyển sang bước tiếp theo',
+      );
+      setSignModalOpen(false);
+      setSelectedTask(null);
       fetchPending();
     } catch (error: unknown) {
-      const err = error as { response?: { data?: { message?: string } } };
-      message.error(err.response?.data?.message || 'Duyệt hồ sơ thất bại');
+      const err = error as {
+        response?: { data?: { message?: string; error?: { message?: string } } };
+      };
+      message.error(
+        err.response?.data?.error?.message ||
+          err.response?.data?.message ||
+          'Duyệt / ký số thất bại',
+      );
+    } finally {
+      setApproving(false);
     }
   };
 
@@ -111,18 +143,30 @@ export function PendingApprovalsPage() {
           {isAdmin && (
             <PageHeader
               title="Hồ sơ chờ xử lý"
-              subtitle="Các đơn đang chờ duyệt theo quy trình"
+              subtitle="Tài khoản nội bộ chọn Duyệt, Ký số hoặc Ký tay khi xử lý từng hồ sơ"
             />
           )}
           <PendingTasksTable
             tasks={tasks}
             loading={loading}
             onView={handleView}
-            onApprove={handleApprove}
+            onProcess={handleProcessClick}
             onReject={handleReject}
           />
         </>
       ) : null}
+
+      <SignApproveModal
+        open={signModalOpen}
+        task={selectedTask}
+        mode={processMode}
+        loading={approving}
+        onCancel={() => {
+          setSignModalOpen(false);
+          setSelectedTask(null);
+        }}
+        onConfirm={handleConfirmApprove}
+      />
     </div>
   );
 }

@@ -51,6 +51,8 @@ export interface PendingTask {
   fileMimeType?: string;
   currentStep: string;
   currentStepRole?: string;
+  currentStepAction?: 'review' | 'approve' | 'sign' | 'forward';
+  requiresSignature?: boolean;
   submittedAt: string;
 }
 
@@ -60,6 +62,27 @@ export interface ProcessedTask extends PendingTask {
   instanceStatus: string;
 }
 
+/** Hình thức xử lý do tài khoản nội bộ chọn khi duyệt hồ sơ */
+export type StaffProcessMode = 'approve' | 'sign' | 'handwritten';
+
+/** Vị trí & kích thước khung chữ ký người dùng chọn trên preview (tỉ lệ theo trang, gốc góc trên-trái) */
+export interface SignaturePlacement {
+  page: number;
+  xRatio: number;
+  yRatio: number;
+  widthRatio: number;
+  heightRatio: number;
+}
+
 export interface WorkflowAction {
+  /** approve = duyệt thường; sign = ký số; handwritten = ký tay */
+  action?: StaffProcessMode;
   comment?: string;
+  signature?: {
+    provider: string;
+    pin?: string;
+    smartCaUsername?: string;
+    stampImageUrl?: string;
+    placement?: SignaturePlacement;
+  };
 }

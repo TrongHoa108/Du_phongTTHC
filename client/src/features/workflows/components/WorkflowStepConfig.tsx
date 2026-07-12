@@ -123,7 +123,6 @@ export function WorkflowStepConfig() {
         stepOrder: prev.length + 1,
         stepName: firstRole.label,
         role: firstRole.value,
-        action: 'approve',
         isRequired: true,
       },
     ]);
@@ -241,8 +240,9 @@ export function WorkflowStepConfig() {
       )}
 
       <p className="text-slate-500 text-sm mb-4">
-        Mỗi biểu mẫu có thể có quy trình ký/duyệt khác nhau. Khi sinh viên gửi đơn, hệ thống áp
-        dụng quy trình của đúng biểu mẫu đó (hoặc quy trình mặc định nếu chưa cấu hình).
+        Admin chỉ cấu hình vai trò và thứ tự bước. Khi xử lý hồ sơ, tài khoản nội bộ tự chọn hình
+        thức <strong>Duyệt</strong> hoặc <strong>Ký số</strong>. Mỗi biểu mẫu có thể có quy trình
+        riêng (hoặc dùng mặc định nếu chưa cấu hình).
       </p>
 
       <div className="flex items-center gap-3 p-3 mb-4 border border-dashed border-blue-300 rounded-lg bg-blue-50">

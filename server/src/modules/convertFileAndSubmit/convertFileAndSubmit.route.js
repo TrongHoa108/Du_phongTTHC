@@ -32,6 +32,7 @@ router.post(
   asyncHandler(convertFileAndSubmitController.submitFilled),
 );
 
-router.get('/', optionalAuthenticate, asyncHandler(convertFileAndSubmitController.getAll));
+router.get('/', authenticate, asyncHandler(convertFileAndSubmitController.getAll));
+router.get('/:id', authenticate, asyncHandler(convertFileAndSubmitController.getById));
 
 export default router;

@@ -47,6 +47,8 @@ const userSchema = new mongoose.Schema(
     },
     avatar: { type: String },
     avatarPublicId: { type: String, default: null, select: false },
+    signatureImageUrl: { type: String, default: '' },
+    signatureImagePublicId: { type: String, default: null, select: false },
     googleSub: { type: String, select: false, sparse: true, unique: true },
     googleEmail: { type: String, default: null },
     googlePicture: { type: String, default: '' },

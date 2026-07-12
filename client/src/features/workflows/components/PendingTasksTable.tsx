@@ -1,12 +1,12 @@
 import { Button, Space, Tag } from 'antd';
 import { ResponsiveTable } from '@/shared/components/ui/ResponsiveTable';
-import type { PendingTask } from '../types/workflows.types';
+import type { PendingTask, StaffProcessMode } from '../types/workflows.types';
 
 interface PendingTasksTableProps {
   tasks: PendingTask[];
   loading?: boolean;
   onView: (task: PendingTask) => void;
-  onApprove: (id: string) => void;
+  onProcess: (id: string, mode: StaffProcessMode) => void;
   onReject: (id: string) => void;
 }
 
@@ -14,7 +14,7 @@ export function PendingTasksTable({
   tasks,
   loading,
   onView,
-  onApprove,
+  onProcess,
   onReject,
 }: PendingTasksTableProps) {
   const columns = [
@@ -31,12 +31,18 @@ export function PendingTasksTable({
       title: 'Thao tác',
       key: 'actions',
       render: (_: unknown, record: PendingTask) => (
-        <Space>
+        <Space wrap>
           <Button size="small" onClick={() => onView(record)} disabled={!record.fileUrl}>
             Xem đơn
           </Button>
-          <Button type="primary" size="small" onClick={() => onApprove(record.submissionId)}>
-            Ký / Duyệt
+          <Button type="primary" size="small" onClick={() => onProcess(record.submissionId, 'approve')}>
+            Duyệt
+          </Button>
+          <Button size="small" onClick={() => onProcess(record.submissionId, 'sign')}>
+            Ký số
+          </Button>
+          <Button size="small" onClick={() => onProcess(record.submissionId, 'handwritten')}>
+            Ký tay
           </Button>
           <Button danger size="small" onClick={() => onReject(record.submissionId)}>
             Từ chối

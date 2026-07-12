@@ -11,12 +11,20 @@ const router = Router();
 router.use(authenticate);
 
 router.get('/me', asyncHandler(userController.getMe));
+router.get('/me/student-profile', asyncHandler(userController.getMyStudentProfile));
+router.patch('/me/student-profile', asyncHandler(userController.updateMyStudentProfile));
 router.patch('/me', asyncHandler(userController.updateMe));
 router.patch('/me/password', asyncHandler(userController.changeMyPassword));
 router.post('/me/google/link', asyncHandler(userController.linkMyGoogle));
 router.delete('/me/google/link', asyncHandler(userController.unlinkMyGoogle));
 router.post('/me/avatar', avatarUpload.single('avatar'), asyncHandler(userController.uploadMyAvatar));
 router.delete('/me/avatar', asyncHandler(userController.deleteMyAvatar));
+router.post(
+  '/me/signature-image',
+  avatarUpload.single('signature'),
+  asyncHandler(userController.uploadMySignatureImage),
+);
+router.delete('/me/signature-image', asyncHandler(userController.deleteMySignatureImage));
 router.get('/', authorize(ROLES.ADMIN), asyncHandler(userController.getAll));
 router.get('/:id', asyncHandler(userController.getById));
 router.post('/', authorize(ROLES.ADMIN), asyncHandler(userController.create));

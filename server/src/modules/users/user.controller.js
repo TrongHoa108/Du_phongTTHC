@@ -1,4 +1,5 @@
 import * as userService from './user.service.js';
+import * as studentProfileService from './studentProfile.service.js';
 import { successResponse } from '../../shared/utils/apiResponse.js';
 import { HTTP_STATUS } from '../../shared/constants/httpStatus.js';
 import { parsePagination } from '../../shared/utils/pagination.js';
@@ -17,6 +18,16 @@ export const getById = async (req, res) => {
 export const getMe = async (req, res) => {
   const user = await userService.getMe(req.user.id);
   return successResponse(res, user);
+};
+
+export const getMyStudentProfile = async (req, res) => {
+  const profile = await studentProfileService.getMyStudentProfile(req.user.id);
+  return successResponse(res, profile);
+};
+
+export const updateMyStudentProfile = async (req, res) => {
+  const profile = await studentProfileService.updateMyStudentProfile(req.user.id, req.body);
+  return successResponse(res, profile, 'Cập nhật thông tin cá nhân thành công');
 };
 
 export const create = async (req, res) => {
@@ -57,6 +68,16 @@ export const uploadMyAvatar = async (req, res) => {
 export const deleteMyAvatar = async (req, res) => {
   const user = await userService.deleteMyAvatar(req.user.id);
   return successResponse(res, user, 'Xóa ảnh đại diện thành công');
+};
+
+export const uploadMySignatureImage = async (req, res) => {
+  const user = await userService.uploadMySignatureImage(req.user.id, req.file);
+  return successResponse(res, user, 'Cập nhật ảnh chữ ký thành công');
+};
+
+export const deleteMySignatureImage = async (req, res) => {
+  const user = await userService.deleteMySignatureImage(req.user.id);
+  return successResponse(res, user, 'Xóa ảnh chữ ký thành công');
 };
 
 export const linkMyGoogle = async (req, res) => {

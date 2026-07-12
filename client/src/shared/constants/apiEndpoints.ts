@@ -19,6 +19,7 @@ export const API_ENDPOINTS = {
   IMPORT_FORMS: '/import-forms',
   SUBMISSIONS: '/forms/submissions',
   WORKFLOWS: '/workflows',
+  SIGNATURES: '/signatures',
   NOTIFICATIONS: '/notifications',
   DASHBOARD: '/dashboard',
   REPORTS: '/reports',

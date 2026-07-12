@@ -46,6 +46,7 @@ const workflowInstanceSchema = new mongoose.Schema(
         action: String,
         comment: String,
         handledAt: Date,
+        signatureId: { type: mongoose.Schema.Types.ObjectId, ref: 'Signature', default: null },
       },
     ],
     startedAt: Date,

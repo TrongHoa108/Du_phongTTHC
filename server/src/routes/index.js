@@ -9,6 +9,7 @@ import auditLogRoutes from '../modules/auditLogs/auditLog.routes.js';
 import organizationRoutes from '../modules/organization/organization.routes.js';
 import importFormRoutes from '../modules/importForms/loaidon.route.js';
 import convertFileAndSubmitRoutes from '../modules/convertFileAndSubmit/convertFileAndSubmit.route.js';
+import signatureRoutes from '../modules/signatures/signature.routes.js';
 
 const router = Router();
 
@@ -19,6 +20,7 @@ router.get('/health', (_req, res) => {
 router.use('/auth', authRoutes);
 router.use('/users', userRoutes);
 router.use('/workflows', workflowRoutes);
+router.use('/signatures', signatureRoutes);
 router.use('/notifications', notificationRoutes);
 router.use('/dashboard', dashboardRoutes);
 router.use('/reports', reportRoutes);

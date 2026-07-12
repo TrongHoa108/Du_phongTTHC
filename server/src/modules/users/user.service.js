@@ -25,9 +25,11 @@ const formatAccountUser = (user) => {
   delete data.refreshToken;
   delete data.googleSub;
   delete data.avatarPublicId;
+  delete data.signatureImagePublicId;
   return {
     ...data,
     avatar: data.avatar || '',
+    signatureImageUrl: data.signatureImageUrl || '',
     googleLinked: Boolean(data.googleLinkedAt),
     googleEmail: data.googleEmail || '',
     googlePicture: data.googlePicture || '',
@@ -238,6 +240,73 @@ export const deleteMyAvatar = async (userId) => {
   const updated = await userRepository.updateMe(userId, {
     avatar: '',
     avatarPublicId: null,
+  });
+  return formatAccountUser(updated);
+};
+
+const uploadSignatureToCloudinary = (buffer, userId) =>
+  new Promise((resolve, reject) => {
+    const stream = cloudinary.uploader.upload_stream(
+      {
+        folder: 'pm_tthc/signatures',
+        public_id: `sig-${userId}-${Date.now()}`,
+        resource_type: 'image',
+        overwrite: true,
+        transformation: [
+          { width: 600, height: 250, crop: 'fit' },
+          { quality: 'auto', fetch_format: 'auto' },
+        ],
+      },
+      (error, result) => {
+        if (error) {
+          reject(error);
+          return;
+        }
+        resolve(result);
+      },
+    );
+    stream.end(buffer);
+  });
+
+export const uploadMySignatureImage = async (userId, file) => {
+  if (!isCloudinaryConfigured()) {
+    throw new ValidationError('Cloudinary chưa được cấu hình trên server');
+  }
+  if (!file) {
+    throw new ValidationError('Vui lòng chọn ảnh chữ ký');
+  }
+
+  const user = await userRepository.findByIdWithSignatureMeta(userId);
+  if (!user) throw new NotFoundError('Không tìm thấy tài khoản');
+
+  const result = await uploadSignatureToCloudinary(file.buffer, userId);
+
+  if (user.signatureImagePublicId && user.signatureImagePublicId !== result.public_id) {
+    await cloudinary.uploader.destroy(user.signatureImagePublicId, { resource_type: 'image' });
+  }
+
+  const updated = await userRepository.updateMe(userId, {
+    signatureImageUrl: result.secure_url,
+    signatureImagePublicId: result.public_id,
+  });
+  return formatAccountUser(updated);
+};
+
+export const deleteMySignatureImage = async (userId) => {
+  if (!isCloudinaryConfigured()) {
+    throw new ValidationError('Cloudinary chưa được cấu hình trên server');
+  }
+
+  const user = await userRepository.findByIdWithSignatureMeta(userId);
+  if (!user) throw new NotFoundError('Không tìm thấy tài khoản');
+
+  if (user.signatureImagePublicId) {
+    await cloudinary.uploader.destroy(user.signatureImagePublicId, { resource_type: 'image' });
+  }
+
+  const updated = await userRepository.updateMe(userId, {
+    signatureImageUrl: '',
+    signatureImagePublicId: null,
   });
   return formatAccountUser(updated);
 };

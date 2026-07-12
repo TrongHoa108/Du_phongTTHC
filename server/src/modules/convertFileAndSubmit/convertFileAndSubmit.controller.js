@@ -1,4 +1,4 @@
-// [SHARED-BE] API dùng chung admin portal + student FE (hotrothutuchanhchinh-fe)
+// [SHARED-BE] API dÔøΩng chung admin portal + student FE (hotrothutuchanhchinh-fe)
 import fs from 'fs';
 import path from 'path';
 import axios from 'axios';
@@ -27,6 +27,22 @@ const ALLOWED_MIME = new Set([
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   'application/pdf',
 ]);
+
+/** Payload k√Ω tay sinh vi√™n g·ª≠i k√®m generate (JSON string ho·∫∑c object) */
+const parseStudentSignaturePayload = (body = {}) => {
+  if (!body.signature) return null;
+  try {
+    const raw = typeof body.signature === 'string' ? JSON.parse(body.signature) : body.signature;
+    if (!raw || raw.provider !== 'handwritten') return null;
+    return {
+      provider: 'handwritten',
+      stampImageUrl: raw.stampImageUrl || '',
+      placement: raw.placement || null,
+    };
+  } catch {
+    return null;
+  }
+};
 
 const isRemoteUrl = (value) => /^https?:\/\//i.test(String(value || ''));
 
@@ -131,7 +147,7 @@ const getSofficeCommand = () =>
   'soffice';
 
 class ConvertFileAndSubmitController {
-  /** [STUDENT-FE] Preview ??n ?ù ?i?n placeholder trùn web */
+  /** [STUDENT-FE] Preview ??n ?ÔøΩ ?i?n placeholder trÔøΩn web */
   previewFile = async (req, res) => {
     let tempFilePath = null;
     let docxPath = null;
@@ -205,7 +221,7 @@ class ConvertFileAndSubmitController {
     }
   };
 
-  /** [STUDENT-FE] Sinh PDF, l?u h? s? vù kh?i ch?y quy trùnh theo m?u ??n */
+  /** [STUDENT-FE] Sinh PDF, l?u h? s? vÔøΩ kh?i ch?y quy trÔøΩnh theo m?u ??n */
   generateFile = async (req, res) => {
     let tempImage = null;
     try {
@@ -284,6 +300,48 @@ class ConvertFileAndSubmitController {
         duongDanFile = uploadResult.secure_url;
       }
 
+      const signaturePayload = parseStudentSignaturePayload(req.body);
+      let stampMeta = null;
+      let recordStudentSignature = null;
+      const originalFileUrl = duongDanFile;
+
+      if (signaturePayload) {
+        if (!req.user?.id || req.user.role !== 'student') {
+          await Promise.allSettled([
+            fs.promises.unlink(docxPath).catch(() => {}),
+            fs.promises.unlink(pdfPath).catch(() => {}),
+            tempImage ? fs.promises.unlink(tempImage) : Promise.resolve(),
+          ]);
+          return res.status(403).json({
+            success: false,
+            message: 'C·∫ßn ƒëƒÉng nh·∫≠p sinh vi√™n ƒë·ªÉ k√Ω tay tr√™n ƒë∆°n',
+          });
+        }
+        if (finalMimeType !== 'application/pdf') {
+          await Promise.allSettled([
+            fs.promises.unlink(docxPath).catch(() => {}),
+            fs.promises.unlink(pdfPath).catch(() => {}),
+            tempImage ? fs.promises.unlink(tempImage) : Promise.resolve(),
+          ]);
+          return res.status(400).json({
+            success: false,
+            message: 'K√Ω tay ch·ªâ √°p d·ª•ng khi t·∫°o ƒë∆∞·ª£c file PDF',
+          });
+        }
+
+        const signatureService = await import('../signatures/signature.service.js');
+        recordStudentSignature = signatureService.recordStudentHandwrittenSignature;
+        stampMeta = await signatureService.stampStudentHandwrittenOnSource({
+          sourceFileUrl: duongDanFile,
+          user: req.user,
+          stampImageUrl: signaturePayload.stampImageUrl,
+          placement: signaturePayload.placement,
+        });
+        duongDanFile = stampMeta.signedFileUrl;
+        finalMimeType = 'application/pdf';
+        finalExtension = '.pdf';
+      }
+
       const newFile = await GeneratedFile.create({
         tenDon: loaiDon?.tenDon || fields.tenDon || '\u0110\u01a1n y\u00eau c\u1ea7u',
         tenNguoiGui: fields.HO_TEN || req.user?.fullName || 'Ng\u01b0\u1eddi n\u1ed9p',
@@ -292,12 +350,26 @@ class ConvertFileAndSubmitController {
         submittedBy: submitterId || undefined,
         loaiDonId: loaiDon?._id,
         sourceType: 'generated',
-        originalFileName: `${loaiDon?.tenDon || 'don'}${finalExtension}`,
+        originalFileName: stampMeta
+          ? `${(loaiDon?.tenDon || 'don').replace(/\.[^.]+$/, '')}_hand_signed.pdf`
+          : `${loaiDon?.tenDon || 'don'}${finalExtension}`,
         fileMimeType: finalMimeType,
       });
 
       if (submitterId) {
-        await workflowService.startWorkflowForGeneratedFile(newFile._id, submitterId);
+        const instance = await workflowService.startWorkflowForGeneratedFile(
+          newFile._id,
+          submitterId,
+        );
+        if (stampMeta && req.user?.id && recordStudentSignature) {
+          await recordStudentSignature({
+            generatedFileId: newFile._id,
+            workflowInstanceId: instance._id,
+            signedBy: req.user.id,
+            stampMeta,
+            originalFileUrl,
+          });
+        }
       }
 
       await Promise.allSettled([
@@ -320,7 +392,7 @@ class ConvertFileAndSubmitController {
     }
   };
 
-  /** [STUDENT-FE] N?p file Word/PDF ?ù ?i?n offline */
+  /** [STUDENT-FE] N?p file Word/PDF ?ÔøΩ ?i?n offline */
   submitFilled = async (req, res, next) => {
     const tempPath = req.file?.path;
     try {
@@ -330,7 +402,7 @@ class ConvertFileAndSubmitController {
         return res.status(400).json({ success: false, message: 'Thi?u loaiDonId' });
       }
       if (!req.file) {
-        return res.status(400).json({ success: false, message: 'Vui lùng ch?n file ?ù ?i?n' });
+        return res.status(400).json({ success: false, message: 'Vui lÔøΩng ch?n file ?ÔøΩ ?i?n' });
       }
       if (req.file.mimetype && !ALLOWED_MIME.has(req.file.mimetype)) {
         await cleanupTempFile(tempPath);
@@ -343,7 +415,7 @@ class ConvertFileAndSubmitController {
       const loaiDon = await LoaiDon.findById(loaiDonId);
       if (!loaiDon) {
         await cleanupTempFile(tempPath);
-        return res.status(404).json({ success: false, message: 'Khùng tùm th?y m?u bi?u m?u' });
+        return res.status(404).json({ success: false, message: 'KhÔøΩng tÔøΩm th?y m?u bi?u m?u' });
       }
 
       const buffer = await fs.promises.readFile(tempPath);
@@ -380,7 +452,7 @@ class ConvertFileAndSubmitController {
 
       return res.status(201).json({
         success: true,
-        message: 'N?p ??n thùnh cùng',
+        message: 'N?p ??n thÔøΩnh cÔøΩng',
         data: file,
       });
     } catch (error) {
@@ -415,6 +487,27 @@ class ConvertFileAndSubmitController {
     }
   };
 
+  getById = async (req, res, next) => {
+    try {
+      const file = await GeneratedFile.findById(req.params.id);
+      if (!file) {
+        return res.status(404).json({ success: false, message: 'KhÔøΩng tÔøΩm th?y h? s?' });
+      }
+
+      if (
+        req.user?.role === 'student' &&
+        file.submittedBy &&
+        String(file.submittedBy) !== String(req.user.id)
+      ) {
+        return res.status(403).json({ success: false, message: 'B?n khÔøΩng cÔøΩ quy?n xem h? s? nÔøΩy' });
+      }
+
+      return res.json({ success: true, data: file });
+    } catch (error) {
+      return next(error);
+    }
+  };
+
   viewFile = async (req, res, next) => {
     try {
       const { url } = req.query;
@@ -423,6 +516,21 @@ class ConvertFileAndSubmitController {
       }
 
       let fetchUrl = String(url);
+
+      // Sinh viÔøΩn ch? ???c xem file thu?c ??n c?a mÔøΩnh
+      if (req.user?.role === 'student') {
+        const owned = await GeneratedFile.findOne({
+          duongDanFile: fetchUrl,
+          submittedBy: req.user.id,
+        }).select('_id');
+        if (!owned) {
+          return res.status(403).json({
+            success: false,
+            message: 'B?n khÔøΩng cÔøΩ quy?n xem file h? s? nÔøΩy',
+          });
+        }
+      }
+
       const downloadName = await getSafeDownloadName(fetchUrl);
 
       if (isRemoteUrl(fetchUrl) && fetchUrl.includes('res.cloudinary.com') && isCloudinaryConfigured()) {
@@ -449,19 +557,19 @@ class ConvertFileAndSubmitController {
         const contentType = lower.includes('.pdf')
           ? 'application/pdf'
           : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-        setDownloadHeaders(res, contentType, downloadName);
+        setDownloadHeaders(res, contentType, downloadName, 'inline');
         return res.send(buffer);
       }
 
       if (!fs.existsSync(fetchUrl)) {
-        return res.status(404).json({ success: false, message: 'Khùng tùm th?y file' });
+        return res.status(404).json({ success: false, message: 'KhÔøΩng tÔøΩm th?y file' });
       }
 
       const lower = fetchUrl.toLowerCase();
       const contentType = lower.endsWith('.pdf')
         ? 'application/pdf'
         : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-      setDownloadHeaders(res, contentType, downloadName);
+      setDownloadHeaders(res, contentType, downloadName, 'inline');
       return res.sendFile(path.resolve(fetchUrl));
     } catch (error) {
       return next(error);

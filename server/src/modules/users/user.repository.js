@@ -12,6 +12,9 @@ export const findByIdWithPassword = (id) => User.findById(id).select('+password'
 export const findByIdWithAvatarMeta = (id) =>
   User.findById(id).select('-password -refreshToken +avatarPublicId');
 
+export const findByIdWithSignatureMeta = (id) =>
+  User.findById(id).select('-password -refreshToken +signatureImagePublicId');
+
 export const findByIdWithGoogleMeta = (id) =>
   User.findById(id).select('-password -refreshToken +googleSub');
 

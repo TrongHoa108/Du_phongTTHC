@@ -51,6 +51,7 @@ const formatUser = (user) => ({
   googleEmail: user.googleEmail || '',
   googlePicture: user.googlePicture || '',
   googleLinkedAt: user.googleLinkedAt,
+  signatureImageUrl: user.signatureImageUrl || '',
 });
 
 const AUTH_INPUT_MAX_LENGTH = 80;
@@ -62,7 +63,7 @@ const assertAuthInputLength = (value, label) => {
 };
 
 const buildAuthResponse = async (user, rememberMe = false, extra = {}) => {
-  const payload = { id: user._id, email: user.email, role: user.role };
+  const payload = { id: String(user._id), email: user.email, role: user.role };
   const accessToken = generateAccessToken(payload);
   const refreshExpiresIn = rememberMe
     ? config.jwt.refreshExpiresIn
@@ -221,7 +222,7 @@ export const refreshToken = async (token) => {
     throw new UnauthorizedError('Invalid refresh token');
   }
 
-  const payload = { id: user._id, email: user.email, role: user.role };
+  const payload = { id: String(user._id), email: user.email, role: user.role };
   const refreshExpiresIn = user.rememberSession
     ? config.jwt.refreshExpiresIn
     : config.jwt.sessionRefreshExpiresIn;
